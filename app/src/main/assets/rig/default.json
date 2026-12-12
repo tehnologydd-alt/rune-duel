@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "parts": {
+    "guardian/hammer": {
+      "dx": -33.40257263183594,
+      "dy": 10.704089164733887,
+      "scale": 1,
+      "angle": 128.94378662109375,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "guardian/shield": {
+      "dx": 0,
+      "dy": 0,
+      "scale": 1.2835099697113037,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "mage/grip_hand_basic_fingers": {
+      "dx": 2.121856689453125,
+      "dy": 3.805450439453125,
+      "scale": 1.0581762790679932,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "mage/staff_ice": {
+      "dx": 0,
+      "dy": 11,
+      "scale": 1,
+      "angle": 20.94342041015625,
+      "pivotX": -0.0039508044719696045,
+      "pivotY": -0.021687299013137817,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "witch/arm_01": {
+      "dx": 3,
+      "dy": 1.9459228515625,
+      "scale": 0.7426156997680664,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "witch/arm_01_fingers": {
+      "dx": -1.35784912109375,
+      "dy": -1.8436635732650757,
+      "scale": 1,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "witch/arm_02": {
+      "dx": -3.1508116722106934,
+      "dy": 1.89016592502594,
+      "scale": 0.6993851661682129,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "witch/head_idle": {
+      "dx": 0,
+      "dy": 0,
+      "scale": 0.8123193383216858,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    },
+    "witch/staff_ice": {
+      "dx": 5.660367965698242,
+      "dy": -2.908979654312134,
+      "scale": 1,
+      "angle": 0,
+      "pivotX": 0,
+      "pivotY": 0,
+      "flip": false,
+      "socketX": 0,
+      "socketY": 0,
+      "front": false
+    }
+  }
+}
