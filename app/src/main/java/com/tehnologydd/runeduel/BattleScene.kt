@@ -44,6 +44,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val context=LocalContext.current
     val artRevision=LocalArtRevision.current
     val equipment=LocalMageAppearance.current
+    val rigProfile=LocalRigProfile.current
+    val calibration=remember(rigProfile){RigCalibration(rigProfile)}
     val mageParts=remember(context,artRevision){RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to if(id.startsWith("grip_hand_"))cleanGripShaft(it,id) else it}}.toMap()}
     val enemyParts=remember(context,artRevision,battle.enemyKind){RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap()}
     val dragonArt=remember(context,artRevision,battle.enemyKind){
@@ -104,7 +106,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val ep=Offset(w*.53f,h*.65f)
             val rigHeight=min(h*.47f,w*.79f)
             val anchors=if(dragonArt!=null)drawDragonMesh(dragonArt,ep,w*.87f,h*.44f,enemyPose)
-                else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit)
+                else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,calibration)
             val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
                 val sh=min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)
@@ -127,7 +129,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val alpha=if(battle.mage.hp==0).4f else 1f
             val mageBarrier=if(mageBlocking)barrierEnvelope(p) else 0f
             val mageWard=Offset(w*.50f,h*.68f)
-            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand){_->
+            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,calibration){_->
                 if(mageBarrier>0f){
                     drawFullBarrier(mageWard,Size(w*.98f,h*.69f),Color(0xFF64E5FF),mageBarrier,time)
                 }
@@ -408,7 +410,7 @@ private fun DrawScope.frontEnemy(kind:EnemyKind,dead:Boolean) {
 
 
 /** Artwork layers are optional until final assets are imported; combat coordinates remain independent. */
-private fun loadArt(context:Context,path:String):ImageBitmap? =
+internal fun loadArt(context:Context,path:String):ImageBitmap? =
     runCatching{ArtPack.open(context,path).use{BitmapFactory.decodeStream(it)?.asImageBitmap()}}.getOrNull()
 
 private fun DrawScope.drawArt(bitmap:ImageBitmap,position:Offset,extent:Size,alpha:Float=1f){
