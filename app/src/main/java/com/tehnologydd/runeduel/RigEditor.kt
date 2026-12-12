@@ -161,14 +161,14 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         val cal=RigCalibration(draft){handles[it.key]=it}
                         val anchor=when(actor){
                             EditorActor.MAGE->drawMageRig(images,virtualW,virtualH,pose,selectedStaff,selectedHand,cal){hand->
-                                if(motion==PreviewMotion.GUARD)drawFrontWard(heroFrontWard(virtualW,virtualH,hand),Color(0xFF64E5FF),frontalOpacity(phase),phase*2f)
+                                if(motion==PreviewMotion.GUARD)drawFrontWard(heroFrontWard(virtualW,virtualH,hand),Color(0xFF64E5FF),frontalOpacity(phase),phase*2f,growth=frontalGrowth(phase))
                             }
                             EditorActor.GUARDIAN->drawEnemyRig(EnemyKind.GUARDIAN,images,ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
                             EditorActor.WITCH->drawEnemyRig(EnemyKind.WITCH,images,ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
                         }
                         if(actor!=EditorActor.MAGE&&motion==PreviewMotion.GUARD&&anchor!=null){
                             val tint=if(actor==EditorActor.WITCH)Color(0xFFA7C4FF) else Color(0xFFB6E8DC)
-                            drawFrontWard(enemyFrontWard(ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,anchor.ward,virtualW),tint,frontalOpacity(phase),phase*2f)
+                            drawFrontWard(enemyFrontWard(ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,anchor.ward,virtualW),tint,frontalOpacity(phase),phase*2f,growth=frontalGrowth(phase))
                         }
                         handles.values.forEach{h->
                             val color=if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
