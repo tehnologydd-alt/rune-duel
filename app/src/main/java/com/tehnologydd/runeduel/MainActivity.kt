@@ -99,6 +99,8 @@ fun RuneDuelApp() {
     var menu by remember { mutableStateOf(false) }
     var guide by rememberSaveable { mutableStateOf(true) }
     val context = LocalContext.current
+    var rigEditor by rememberSaveable{mutableStateOf(false)}
+    var rigProfile by remember(context){mutableStateOf(RigProfiles.load(context))}
     val artScope=rememberCoroutineScope()
     var artRevision by remember{mutableIntStateOf(0)}
     var artMessage by remember{mutableStateOf(if(ArtPack.installed(context))"Графический набор установлен" else "Графический набор не установлен")}
@@ -120,7 +122,7 @@ fun RuneDuelApp() {
     var battle by remember { mutableStateOf(BattleState()) }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
-      CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance){
+      CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance,LocalRigProfile provides rigProfile){
         Scaffold(
             containerColor = Night,
             bottomBar = {
@@ -142,6 +144,8 @@ fun RuneDuelApp() {
                         TextButton(onClick={menu=true},modifier=Modifier.height(40.dp),contentPadding=PaddingValues(4.dp)){Text("☰",color=Gold,fontSize=22.sp)}
                         DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                             Destination.entries.forEach{item->DropdownMenuItem(text={Text(item.rune+"  "+item.title)},onClick={selected=item.name;menu=false})}
+                            HorizontalDivider()
+                            DropdownMenuItem(text={Text("⚒ Конструктор персонажей")},onClick={menu=false;rigEditor=true})
                         }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -163,6 +167,9 @@ fun RuneDuelApp() {
                 }
             }
         }
+        if(rigEditor)RigEditor(rigProfile,appearance,onApply={map->
+            if(RigProfiles.save(context,map)){rigProfile=map;true}else false
+        },onClose={rigEditor=false})
         if (settings) AlertDialog(
             onDismissRequest = { settings = false },
             title = { Text("Настройки") },
@@ -177,6 +184,7 @@ fun RuneDuelApp() {
                     Button(onClick={artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing,modifier=Modifier.fillMaxWidth()){Text(if(importing)"Импорт…" else "Установить набор графики ZIP")}
                     Text("Набор хранится на телефоне. Интернет не нужен.",fontSize=11.sp,color=Muted)
                     HorizontalDivider()
+                    Button(onClick={settings=false;rigEditor=true},modifier=Modifier.fillMaxWidth()){Text("Конструктор персонажей")}
                     Text("Примерочная мага",color=Gold,fontWeight=FontWeight.Bold)
                     AppearanceChoice("Посох",appearance.staff,staffOptions){id->appearance=appearance.copy(staff=id);prefs.edit().putString("staff",id).apply()}
                     AppearanceChoice("Рукав и кисть",appearance.hand,handOptions){id->appearance=appearance.copy(hand=id);prefs.edit().putString("hand",id).apply()}
