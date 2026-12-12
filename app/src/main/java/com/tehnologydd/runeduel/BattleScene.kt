@@ -45,10 +45,19 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val equipment=LocalMageAppearance.current
     val mageParts=remember(context,artRevision){RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to it}}.toMap()}
     val enemyParts=remember(context,artRevision,battle.enemyKind){RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap()}
+    val magicArt=remember(context,artRevision,battle.enemyKind){
+        val paths=listOf("mage/fx_circle_fire","mage/fx_circle_ice","mage/fx_circle_violet","mage/fx_healing",
+            "mage/fx_impact_fire","mage/fx_impact_ice","mage/fx_impact_violet","mage/fx_lightning",
+            "mage/fx_projectile_fire","mage/fx_projectile_ice","mage/fx_projectile_violet","mage/fx_shield_ice",
+            "dragon/fx_fire_medium","dragon/fx_impact","guardian/fx_slash","guardian/fx_debris",
+            "witch/fx_projectile","witch/fx_impact")
+        paths.filter{it.startsWith("mage/")||it.startsWith(battle.enemyKind.name.lowercase()+"/")}
+            .mapNotNull{id->loadArt(context,"art/sprites/$id.png")?.let{id to it}}.toMap()
+    }
     val clock=remember{mutableFloatStateOf(0f)}
     LaunchedEffect(Unit){
         val start=withFrameNanos{it}
-        while(true){withFrameNanos{clock.floatValue=((it-start)%60_000_000_000L)/1_000_000_000f}}
+        while(true){withFrameNanos{clock.floatValue=((it-start)%600_000_000_000L)/1_000_000_000f}}
     }
     val backdrop=remember(context,artRevision){loadArt(context,"art/arena.webp")}
     val hands=remember(context,artRevision){loadArt(context,"art/mage_foreground.png")}
@@ -60,7 +69,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         try {
             for(event in battle.effects) {
                 phase.snapTo(0f);effect=event
-                phase.animateTo(1f,tween(if(battle.effects.size>6)600 else 1000,easing=LinearEasing))
+                phase.animateTo(1f,tween(if(battle.effects.size>6)800 else 1250,easing=LinearEasing))
             }
         } finally { effect=null;report(false) }
     }
@@ -83,13 +92,14 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
             val ep=Offset(w*.53f,h*.66f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
             val rigHeight=min(h*.47f,w*.79f)
-            val rigDrawn=drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit)
+            val anchors=drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit)
+            val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
                 val sh=min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
             }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
-            if(battle.enemy.shield>0)ward(ep-Offset(0f,49*enemyScale),49*enemyScale,Color(0xFF72AFFF),.45f)
+            if(battle.enemy.shield>0)ward(anchors?.ward?:ep-Offset(0f,49*enemyScale),if(rigDrawn)rigHeight*.38f else 49*enemyScale,Color(0xFF72AFFF),.45f)
             val firstPerson=hand!=null&&staff!=null
             val handH=if(hand!=null)min(h*.37f,w*.32f*hand.height/hand.width)else 0f
             val handW=if(hand!=null)handH*hand.width/hand.height else 0f
@@ -97,7 +107,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val alpha=if(battle.mage.hp==0).4f else 1f
             val rigHand=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand)
             if(rigHand!=null){
-                val glow=Color(0xFF64E5FF)
+                val glow=if(mageAttack&&e!=null)e.kind.tint() else Color(0xFF64E5FF)
                 val radius=min(w*.18f,h*.17f).coerceAtLeast(1f)
                 drawCircle(glow.copy(alpha=.18f+magePose.anticipation*.2f),radius,rigHand,style=Stroke(5*unit))
                 drawCircle(glow.copy(alpha=.65f),radius,rigHand,style=Stroke(1.5f*unit))
@@ -122,34 +132,75 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }else withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             if(battle.mage.shield>0)ward(mp-Offset(0f,59*mageScale),51*mageScale,Color(0xFF72AFFF),.40f)
             val mageHand=rigHand?:if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
-            val enemyCore=if(rigDrawn)ep-Offset(0f,rigHeight*.51f) else if(enemySprite!=null)ep-Offset(0f,min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
+            val enemyCore=if(anchors!=null)anchors.impact else if(enemySprite!=null)ep-Offset(0f,min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
             if(e!=null) {
-                val from=if(e.fromEnemy)enemyCore else mageHand
-                val target=if(e.toEnemy)enemyCore else mp-Offset(0f,62*mageScale)
+                val from=if(e.fromEnemy)anchors?.cast?:enemyCore else mageHand
+                val target=if(e.toEnemy)enemyCore else if(rigHand!=null)rigHand else mp-Offset(0f,62*mageScale)
                 val scale=if(e.toEnemy)enemyScale else mageScale
                 val color=e.kind.tint()
-                if(e.fromEnemy!=e.toEnemy) {
-                    val travel=((p-.15f)/.51f).coerceIn(0f,1f)
-                    val pos=from+(target-from)*travel+Offset(0f,-sin(travel*PI).toFloat()*24*scale)
-                    if(p<.72f) {
-                        val depth=if(e.fromEnemy) .55f+travel*.8f else 1.5f-travel*.9f
-                        for(k in 9 downTo 1){val f=(travel-k*.035f).coerceAtLeast(0f);val trail=from+(target-from)*f+Offset(0f,-sin(f*PI).toFloat()*24*scale);drawCircle(color.copy(alpha=.16f*(10-k)/9),(6+k)*scale*depth,trail)}
-                        val radius=(18*scale*depth).coerceAtLeast(2f)
-                        drawCircle(Brush.radialGradient(listOf(Color.White,color,Color.Transparent),pos,radius),radius,pos)
-                        if(e.kind==EffectKind.LIGHTNING) {
-                            val bolt=Path().apply{moveTo(from.x,from.y);for(i in 1..7){val f=i/7f;lineTo(from.x+(pos.x-from.x)*f,from.y+(pos.y-from.y)*f+if(i%2==0)7*scale else -7*scale)}}
-                            drawPath(bolt,color,style=Stroke(2.5f*scale))
+                val hostile=e.fromEnemy!=e.toEnemy
+                val palette=when(e.kind){EffectKind.FIRE->"fire";EffectKind.ICE->"ice";else->"violet"}
+                val projectileId=when{
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.DRAGON->"dragon/fx_fire_medium"
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.GUARDIAN->"guardian/fx_slash"
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.WITCH->"witch/fx_projectile"
+                    e.kind==EffectKind.LIGHTNING->"mage/fx_lightning"
+                    else->"mage/fx_projectile_$palette"
+                }
+                val impactId=when{
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.DRAGON->"dragon/fx_impact"
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.GUARDIAN->"guardian/fx_debris"
+                    e.fromEnemy&&battle.enemyKind==EnemyKind.WITCH->"witch/fx_impact"
+                    else->"mage/fx_impact_$palette"
+                }
+                if(hostile){
+                    // charge, release, flight and impact are synchronized to RigMotion.
+                    if(p<.26f){
+                        val charge=(p/.26f).coerceIn(0f,1f)
+                        val radius=(8f+charge*17f)*scale
+                        drawCircle(Brush.radialGradient(listOf(Color.White,color,Color.Transparent),from,radius.coerceAtLeast(1f)),radius,from)
+                        magicArt["mage/fx_circle_$palette"]?.let{drawMagicSprite(it,from,radius*3.2f,charge*.75f,p*90)}
+                    }
+                    val travel=((p-.25f)/.35f).coerceIn(0f,1f)
+                    val pos=from+(target-from)*travel+Offset(0f,-sin(travel*PI).toFloat()*18*scale)
+                    if(p in .25f.. .62f){
+                        val depth=if(e.fromEnemy).65f+travel*.85f else 1.25f-travel*.60f
+                        val radius=(14*scale*depth).coerceAtLeast(2f)
+                        val angle=(atan2((target-from).y,(target-from).x)*180/PI).toFloat()
+                        for(k in 10 downTo 1){
+                            val f=(travel-k*.026f).coerceAtLeast(0f)
+                            val trail=from+(target-from)*f+Offset(0f,-sin(f*PI).toFloat()*18*scale)
+                            drawCircle(color.copy(alpha=.12f*(11-k)/10),(4+k)*scale*depth,trail)
                         }
+                        val art=magicArt[projectileId]
+                        if(e.kind==EffectKind.LIGHTNING){
+                            val bolt=Path().apply{moveTo(from.x,from.y);for(i in 1..9){val t=i/9f;lineTo(from.x+(pos.x-from.x)*t,from.y+(pos.y-from.y)*t+if(i==9)0f else sin(i*2f+time*20f)*8*scale)}}
+                            drawPath(bolt,color.copy(alpha=.35f),style=Stroke(9*scale))
+                            drawPath(bolt,Color.White,style=Stroke(2*scale))
+                        }else if(art!=null)drawMagicSprite(art,pos,radius*4.5f,.95f,angle)
+                        else drawCircle(Brush.radialGradient(listOf(Color.White,color,Color.Transparent),pos,radius),radius,pos)
                     }
-                    if(p>.52f) {
-                        val q=((p-.52f)/.48f).coerceIn(0f,1f)
-                        drawCircle(color.copy(alpha=(1-q)*.5f), (12+q*40)*scale,target,style=Stroke(3*scale))
-                        repeat(16){i->val a=i*PI/8;val r=(8+q*39)*scale;val point=target+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat());drawCircle(color.copy(alpha=1-q),2.5f*scale,point)}
-                        drawCircle(Color.White.copy(alpha=impact*.52f),19*scale,target)
+                    if(p>=.59f){
+                        val q=((p-.59f)/.41f).coerceIn(0f,1f)
+                        val fade=(1-q).coerceIn(0f,1f)
+                        val strength=if(e.critical)1.4f else 1f
+                        val radius=(20+q*38)*scale*strength
+                        magicArt[impactId]?.let{drawMagicSprite(it,target,radius*2.7f,fade,0f)}
+                        drawCircle(color.copy(alpha=fade*.5f),radius,target,style=Stroke(2.5f*scale))
+                        repeat(20){i->
+                            val angle=i*PI/10;val distance=(7+q*(25+i%4*8))*scale*strength
+                            val point=target+Offset((cos(angle)*distance).toFloat(),(sin(angle)*distance+q*q*12*scale).toFloat())
+                            drawLine(color.copy(alpha=fade),point,point-Offset((cos(angle)*7*scale).toFloat(),(sin(angle)*7*scale).toFloat()),1.8f*scale,cap=StrokeCap.Round)
+                        }
+                        drawCircle(Color.White.copy(alpha=fade*fade*.28f),radius*.46f,target)
                     }
-                } else {
-                    ward(target,(28+20*sin(p*PI).toFloat())*scale,color,.85f*(1-p)+.1f)
-                    repeat(12){i->val a=i*PI/6+p*3;val r=35*scale;val point=target+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()-p*22*scale);drawCircle(color.copy(alpha=1-p),3*scale,point)}
+                }else{
+                    val center=if(e.toEnemy)enemyCore else mageHand
+                    val q=sin(p*PI).toFloat().coerceAtLeast(0f)
+                    val id=when(e.kind){EffectKind.HEAL->"mage/fx_healing";EffectKind.SHIELD->"mage/fx_shield_ice";else->"mage/fx_circle_violet"}
+                    magicArt[id]?.let{drawMagicSprite(it,center,(65+q*37)*scale,q*.92f,if(e.kind==EffectKind.BOOST)p*45 else 0f)}
+                    ward(center,(28+20*q)*scale,color,.60f*q+.08f)
+                    repeat(14){i->val a=i*PI/7+p*3;val r=32*scale;val point=center+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()-p*34*scale);drawCircle(color.copy(alpha=q),2.4f*scale,point)}
                 }
             }
         }
@@ -157,7 +208,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val e=effect!!
             Text(e.label+(if(e.critical)" · КРИТ!" else ""),color=e.kind.tint(),fontSize=14.sp,fontWeight=FontWeight.Bold,
                 modifier=Modifier.align(Alignment.Center).offset(y=(-48).dp).padding(8.dp).background(Night.copy(alpha=.8f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp))
-            if(phase.value>.48f || e.fromEnemy==e.toEnemy) {
+            if(phase.value>.59f || e.fromEnemy==e.toEnemy) {
                 val sign=when(e.kind){EffectKind.HEAL,EffectKind.SHIELD,EffectKind.BOOST->"+";EffectKind.CONTROL->"↓";else->"−"}
                 Text(sign+e.amount,color=e.kind.tint(),fontSize=25.sp,fontWeight=FontWeight.Bold,
                     modifier=Modifier.align(if(e.toEnemy)Alignment.CenterEnd else Alignment.BottomCenter).padding(24.dp).offset(y=(-55*phase.value).dp))
@@ -322,4 +373,12 @@ private fun DrawScope.drawBackdrop(bitmap:ImageBitmap){
     val scale=max(size.width/bitmap.width,size.height/bitmap.height)
     val width=bitmap.width*scale;val height=bitmap.height*scale
     drawArt(bitmap,Offset((size.width-width)/2,(size.height-height)/2),Size(width,height))
+}
+
+private fun DrawScope.drawMagicSprite(image:ImageBitmap,center:Offset,extent:Float,alpha:Float,degrees:Float){
+    val fit=extent.coerceAtLeast(1f)/max(image.width,image.height)
+    val w=image.width*fit;val h=image.height*fit
+    withTransform({rotate(degrees,center)}){
+        drawArt(image,center-Offset(w/2,h/2),Size(w,h),alpha.coerceIn(0f,1f))
+    }
 }
