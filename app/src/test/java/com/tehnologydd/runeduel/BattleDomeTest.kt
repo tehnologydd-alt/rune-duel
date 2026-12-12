@@ -55,15 +55,31 @@ class BattleDomeTest {
         assertEquals(0f,frontalOpacity(1f),.001f)
         assertEquals(0f,defenseLift(1f),.001f)
     }
-    @Test fun frontalWardStaysWithinArenaAndTracksHand(){
-        val w=360f;val h=800f
-        val a=heroFrontWard(w,h,Offset(120f,560f))
-        val b=heroFrontWard(w,h,Offset(180f,490f))
-        assertTrue(a.halfWidth*2<w)
-        assertTrue(a.halfHeight*2<h*.45f)
-        assertTrue(b.center.y<a.center.y)
-        assertTrue(b.center.x>a.center.x)
-        assertEquals(b.center,b.contact)
+    @Test fun cylindricalWardHasEqualWidthAtAllHeights(){
+        val d=heroFrontWard(360f,800f,Offset(120f,560f))
+        assertTrue(d.halfWidth*2<360f)
+        for(u in listOf(-1f,-.5f,0f,.5f,1f)){
+            assertEquals(d.point(u,0f).x,d.point(u,1f).x,.001f)
+            assertEquals(d.height,d.point(u,0f).y-d.point(u,1f).y,.001f)
+        }
+        assertTrue(d.point(0f,0f).y<d.point(1f,0f).y)
+        assertEquals(d.point(0f,.54f),d.contact)
+        val raised=heroFrontWard(360f,800f,Offset(180f,490f))
+        assertEquals(d.base,raised.base)
+    }
+    @Test fun enemyWardReachesAboveHeadAndStartsAtFloor(){
+        val feet=Offset(180f,340f)
+        val height=180f
+        val d=enemyFrontWard(feet,height,Offset(190f,250f),360f)
+        assertTrue(d.point(0f,0f).y>=feet.y)
+        assertTrue(d.point(0f,1f).y<feet.y-height)
+        assertEquals(d.point(-1f,0f).x,d.point(-1f,1f).x,.001f)
+    }
+    @Test fun curtainRisesBeforeProjectileImpact(){
+        assertEquals(0f,frontalGrowth(.16f),.001f)
+        assertTrue(frontalGrowth(.29f) in .1f.. .9f)
+        assertEquals(1f,frontalGrowth(.40f),.001f)
+        assertEquals(1f,frontalGrowth(.59f),.001f)
     }
     @Test fun transientBarrierDoesNotRemainVisible(){
         assertEquals(0f,barrierEnvelope(0f),.0001f)
