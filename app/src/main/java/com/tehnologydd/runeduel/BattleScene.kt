@@ -41,9 +41,12 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val phase=remember { Animatable(0f) }
     val report by rememberUpdatedState(onPlaying)
     val context=LocalContext.current
-    val backdrop=remember(context){loadArt(context,"art/arena.webp")}
-    val hands=remember(context){loadArt(context,"art/mage_foreground.png")}
-    val enemySprite=remember(context,battle.enemyKind){loadArt(context,"art/"+battle.enemyKind.name.lowercase()+".png")}
+    val artRevision=LocalArtRevision.current
+    val backdrop=remember(context,artRevision){loadArt(context,"art/arena.webp")}
+    val hands=remember(context,artRevision){loadArt(context,"art/mage_foreground.png")}
+    val hand=remember(context,artRevision){loadArt(context,"art/mage_hand.png")}
+    val staff=remember(context,artRevision){loadArt(context,"art/mage_staff.png")}
+    val enemySprite=remember(context,battle.enemyKind,artRevision){loadArt(context,"art/"+battle.enemyKind.name.lowercase()+".png")}
     LaunchedEffect(battle) {
         report(battle.effects.isNotEmpty())
         try {
@@ -63,20 +66,38 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val unit=min(w/340f,h/390f)
             val mageScale=unit*2.1f;val enemyScale=unit*1.2f
             val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
-            val ep=Offset(w*.63f,h*.57f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
+            val ep=Offset(w*.53f,h*.66f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
             if(enemySprite!=null){
-                val sh=min(h*.32f,w*.44f*enemySprite.height/enemySprite.width)
+                val sh=min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
             }else withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
             if(battle.enemy.shield>0)ward(ep-Offset(0f,49*enemyScale),49*enemyScale,Color(0xFF72AFFF),.45f)
-            if(hands!=null){
+            val firstPerson=hand!=null&&staff!=null
+            val handH=if(hand!=null)min(h*.37f,w*.32f*hand.height/hand.width)else 0f
+            val handW=if(hand!=null)handH*hand.width/hand.height else 0f
+            val handTop=Offset(0f,h-handH)
+            val alpha=if(battle.mage.hp==0).4f else 1f
+            if(firstPerson&&hand!=null&&staff!=null){
+                val staffH=min(h*.66f,w*.32f*staff.height/staff.width)
+                val staffW=staffH*staff.width/staff.height
+                val circleCenter=handTop+Offset(handW*.55f,handH*.40f)
+                val radius=min(handW*.82f,h*.17f).coerceAtLeast(1f)
+                val glow=Color(0xFF64E5FF)
+                drawCircle(Brush.radialGradient(listOf(glow.copy(alpha=.18f),glow.copy(alpha=.08f),Color.Transparent),circleCenter,radius*1.15f),radius*1.15f,circleCenter)
+                drawCircle(glow.copy(alpha=.20f),radius,circleCenter,style=Stroke(7*unit))
+                drawCircle(glow.copy(alpha=.85f),radius,circleCenter,style=Stroke(1.4f*unit))
+                drawCircle(glow.copy(alpha=.55f),radius*.80f,circleCenter,style=Stroke(unit))
+                repeat(12){i->val a=i*PI/6;val q=circleCenter+Offset((cos(a)*radius*.89f).toFloat(),(sin(a)*radius*.89f).toFloat());drawCircle(glow,.9f*unit,q)}
+                drawArt(hand,handTop,Size(handW,handH),alpha)
+                drawArt(staff,Offset(w-staffW,h-staffH),Size(staffW,staffH),alpha)
+            }else if(hands!=null){
                 val hh=min(h*.60f,w*hands.height/hands.width)
                 drawArt(hands,Offset(0f,h-hh),Size(w,hh),if(battle.mage.hp==0).4f else 1f)
             }else withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             if(battle.mage.shield>0)ward(mp-Offset(0f,59*mageScale),51*mageScale,Color(0xFF72AFFF),.40f)
-            val mageHand=if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
-            val enemyCore=ep-Offset(0f,60*enemyScale)
+            val mageHand=if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
+            val enemyCore=if(enemySprite!=null)ep-Offset(0f,min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
             if(e!=null) {
                 val from=if(e.fromEnemy)enemyCore else mageHand
                 val target=if(e.toEnemy)enemyCore else mp-Offset(0f,62*mageScale)
@@ -265,7 +286,7 @@ private fun DrawScope.frontEnemy(kind:EnemyKind,dead:Boolean) {
 
 /** Artwork layers are optional until final assets are imported; combat coordinates remain independent. */
 private fun loadArt(context:Context,path:String):ImageBitmap? =
-    runCatching{context.assets.open(path).use{BitmapFactory.decodeStream(it)?.asImageBitmap()}}.getOrNull()
+    runCatching{ArtPack.open(context,path).use{BitmapFactory.decodeStream(it)?.asImageBitmap()}}.getOrNull()
 
 private fun DrawScope.drawArt(bitmap:ImageBitmap,position:Offset,extent:Size,alpha:Float=1f){
     drawImage(bitmap,dstOffset=IntOffset(position.x.roundToInt(),position.y.roundToInt()),
