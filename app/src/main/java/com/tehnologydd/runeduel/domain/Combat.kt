@@ -20,13 +20,26 @@ data class Combatant(
         return copy(shield=shield-absorbed,hp=(hp-(amount-absorbed)).coerceAtLeast(0))
     }
 }
-data class EnemyMove(val name:String,val damage:Int,val mana:Int)
+enum class EnemyKind(val title:String,val style:String) {
+    DRAGON("Дракон","Огненный натиск"), GUARDIAN("Каменный страж","Броня и контратаки"), WITCH("Ледяная ведьма","Контроль и лечение");
+    fun fighter()=when(this) {
+        DRAGON->Combatant(title,145,145,26,26,11)
+        GUARDIAN->Combatant(title,160,160,24,24,8,shield=18)
+        WITCH->Combatant(title,120,120,35,35,10)
+    }
+}
+enum class EnemyAction { ATTACK, SHIELD, HEAL, DRAIN }
+data class EnemyMove(val name:String,val damage:Int,val mana:Int,val action:EnemyAction=EnemyAction.ATTACK)
+enum class EffectKind { FIRE, ICE, LIGHTNING, SHIELD, HEAL, BOOST, CONTROL, STRIKE }
+data class BattleEffect(val fromEnemy:Boolean,val toEnemy:Boolean,val kind:EffectKind,val amount:Int,val label:String,val critical:Boolean=false)
 enum class BattleOutcome { ACTIVE, VICTORY, DEFEAT }
 data class BattleState(
     val mage:Combatant=Combatant("Твой маг",112,112,32,32,13),
     val enemy:Combatant=Combatant("Дракон",145,145,26,26,11),
     val turn:Int=1,
-    val log:List<String> = listOf("Дуэль началась. Начерти руны и создай заклинание.")
+    val log:List<String> = listOf("Дуэль началась. Начерти руны и создай заклинание."),
+    val enemyKind:EnemyKind=EnemyKind.DRAGON,
+    val effects:List<BattleEffect> = emptyList()
 ) {
     val outcome get()=when {
         mage.hp==0->BattleOutcome.DEFEAT
@@ -34,13 +47,21 @@ data class BattleState(
         else->BattleOutcome.ACTIVE
     }
     fun forecast(count:Int=4):List<EnemyMove> {
-        var mana=enemy.mana
-        return List(count.coerceIn(1,8)){i->
-            val planned=CombatEngine.moves[(turn-1+i)%CombatEngine.moves.size]
-            val move=if(planned.mana<=mana)planned else CombatEngine.moves.last()
-            mana=(mana-move.mana+enemy.regen).coerceAtMost(enemy.maxMana)
+        var projected=this
+        return List(count.coerceIn(1,8)) {
+            val move=EnemyTactics.choose(projected)
+            val e=projected.enemy.copy(mana=projected.enemy.mana-move.mana)
+            val updated=when(move.action) {
+                EnemyAction.SHIELD->e.defend(move.damage)
+                EnemyAction.HEAL->e.heal(move.damage)
+                else->e
+            }
+            projected=projected.copy(turn=projected.turn+1,enemy=updated.recover())
             move
         }
+    }
+    companion object {
+        fun newDuel(kind:EnemyKind)=BattleState(enemy=kind.fighter(),enemyKind=kind)
     }
 }
 object CombatEngine {
@@ -56,34 +77,39 @@ object CombatEngine {
         var enemy=state.enemy
         var weaken=0
         val events=mutableListOf("Ход ${state.turn} · −${combo.mana} MP")
-        fun attack(power:Int,label:String,criticalAllowed:Boolean=true) {
+        val effects=mutableListOf<BattleEffect>()
+        fun attack(power:Int,label:String,criticalAllowed:Boolean=true,kind:EffectKind=EffectKind.FIRE) {
             if(enemy.hp==0)return
             val critical=criticalAllowed && roll()<CRIT_CHANCE
             val damage=((power+mage.boost)*(if(critical)1.5 else 1.0)).roundToInt()
             mage=mage.copy(boost=0)
             val before=enemy
             enemy=enemy.hit(damage)
+            effects.add(BattleEffect(false,true,kind,before.hp-enemy.hp+before.shield-enemy.shield,label,critical))
             events.add("$label: ${before.hp-enemy.hp} урона"+(if(critical)" · КРИТ!" else "")+
                 (if(before.shield>enemy.shield)" · щит −${before.shield-enemy.shield}" else ""))
         }
         fun shield(power:Int,label:String) {
             val before=mage.shield;mage=mage.defend(power);events.add("$label: щит +${mage.shield-before}")
+            effects.add(BattleEffect(false,false,EffectKind.SHIELD,mage.shield-before,label))
         }
         fun heal(power:Int,label:String) {
             val before=mage.hp;mage=mage.heal(power);events.add("$label: HP +${mage.hp-before}")
+            effects.add(BattleEffect(false,false,EffectKind.HEAL,mage.hp-before,label))
         }
         fun boost(power:Int,label:String) {
             val before=mage.boost;mage=mage.copy(boost=(mage.boost+power).coerceAtMost(100))
             events.add("$label: усиление +${mage.boost-before}")
+            effects.add(BattleEffect(false,false,EffectKind.BOOST,mage.boost-before,label))
         }
         for(r in combo.runes) {
             if(enemy.hp==0)break
             val p=r.effectivePower
             when(r.spell.kind) {
-                MagicKind.ATTACK->attack(p,r.spell.name)
+                MagicKind.ATTACK->attack(p,r.spell.name,kind=if(r.glyph=="ᛊ")EffectKind.LIGHTNING else if(r.glyph=="ᛏ"||r.glyph=="ᚦ")EffectKind.STRIKE else EffectKind.FIRE)
                 MagicKind.DEFENSE->shield(p,r.spell.name)
                 MagicKind.HEAL->heal(p,r.spell.name)
-                MagicKind.CONTROL->{weaken=(weaken+p).coerceAtMost(100);events.add("${r.spell.name}: ослабление +$p")}
+                MagicKind.CONTROL->{weaken=(weaken+p).coerceAtMost(100);events.add("${r.spell.name}: ослабление +$p");effects.add(BattleEffect(false,true,if(r.glyph=="ᛁ")EffectKind.ICE else EffectKind.CONTROL,p,r.spell.name))}
                 MagicKind.BOOST->boost(p,r.spell.name)
             }
         }
@@ -95,33 +121,52 @@ object CombatEngine {
             "Пламя хаоса"->{enemy=enemy.copy(shield=0);attack(scaled(20),"Комбо: Пламя хаоса",false)}
             "Благословение"->{heal(scaled(10),"Комбо: Благословение");shield(scaled(8),"Оберег")}
         }
-        return finish(state,mage,enemy,weaken,events)
+        return finish(state,mage,enemy,weaken,events,effects)
     }
     fun pass(state:BattleState):BattleState? {
         if(state.outcome!=BattleOutcome.ACTIVE)return null
-        return finish(state,state.mage,state.enemy,0,mutableListOf("Ход ${state.turn} · пропуск"))
+        return finish(state,state.mage,state.enemy,0,mutableListOf("Ход ${state.turn} · пропуск"),mutableListOf())
     }
-    private fun finish(state:BattleState,initialMage:Combatant,initialEnemy:Combatant,weaken:Int,events:MutableList<String>):BattleState {
+    private fun finish(state:BattleState,initialMage:Combatant,initialEnemy:Combatant,weaken:Int,events:MutableList<String>,effects:MutableList<BattleEffect>):BattleState {
         var mage=initialMage;var enemy=initialEnemy
         if(enemy.hp==0) {
             events.add("Победа! ${enemy.name} повержен.")
-            return state.copy(mage=mage,enemy=enemy,log=(state.log+events).takeLast(80))
+            return state.copy(mage=mage,enemy=enemy,log=(state.log+events).takeLast(80),effects=effects.toList())
         }
         val move=state.forecast(1).first()
         enemy=enemy.copy(mana=enemy.mana-move.mana)
-        val damage=(move.damage-weaken).coerceAtLeast(0)
-        val before=mage
-        mage=mage.hit(damage)
-        events.add("${enemy.name} · ${move.name}: ${before.hp-mage.hp} урона"+
-            (if(before.shield>mage.shield)" · щит −${before.shield-mage.shield}" else "")+
-            (if(weaken>0)" · ослаблено на ${minOf(move.damage,weaken)}" else ""))
+        when(move.action) {
+            EnemyAction.SHIELD->{
+                val before=enemy.shield;enemy=enemy.defend(move.damage)
+                effects.add(BattleEffect(true,true,EffectKind.SHIELD,enemy.shield-before,move.name))
+                events.add("${enemy.name} · ${move.name}: щит +${enemy.shield-before}")
+            }
+            EnemyAction.HEAL->{
+                val before=enemy.hp;enemy=enemy.heal(move.damage)
+                effects.add(BattleEffect(true,true,EffectKind.HEAL,enemy.hp-before,move.name))
+                events.add("${enemy.name} · ${move.name}: HP +${enemy.hp-before}")
+            }
+            EnemyAction.ATTACK,EnemyAction.DRAIN->{
+                val damage=(move.damage-weaken).coerceAtLeast(0)
+                val before=mage;mage=mage.hit(damage)
+                val kind=when(state.enemyKind){EnemyKind.DRAGON->EffectKind.FIRE;EnemyKind.GUARDIAN->EffectKind.STRIKE;EnemyKind.WITCH->EffectKind.ICE}
+                effects.add(BattleEffect(true,false,kind,before.hp-mage.hp+before.shield-mage.shield,move.name))
+                if(move.action==EnemyAction.DRAIN&&damage>0) {
+                    val drain=minOf(mage.mana,5);mage=mage.copy(mana=mage.mana-drain)
+                    events.add("Мана −$drain")
+                }
+                events.add("${enemy.name} · ${move.name}: ${before.hp-mage.hp} урона"+
+                    (if(before.shield>mage.shield)" · щит −${before.shield-mage.shield}" else "")+
+                    (if(weaken>0)" · ослаблено на ${minOf(move.damage,weaken)}" else ""))
+            }
+        }
         if(mage.hp==0) {
             events.add("Поражение. Попробуй новую тактику.")
-            return state.copy(mage=mage,enemy=enemy,log=(state.log+events).takeLast(80))
+            return state.copy(mage=mage,enemy=enemy,log=(state.log+events).takeLast(80),effects=effects.toList())
         }
         val oldMana=mage.mana
         mage=mage.recover();enemy=enemy.recover()
         events.add("Восстановление маны: +${mage.mana-oldMana}")
-        return state.copy(mage=mage,enemy=enemy,turn=state.turn+1,log=(state.log+events).takeLast(80))
+        return state.copy(mage=mage,enemy=enemy,turn=state.turn+1,log=(state.log+events).takeLast(80),effects=effects.toList())
     }
 }

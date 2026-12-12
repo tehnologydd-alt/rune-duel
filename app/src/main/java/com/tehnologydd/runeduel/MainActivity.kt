@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
+import kotlinx.coroutines.launch
 import com.tehnologydd.runeduel.domain.*
 
 class MainActivity : ComponentActivity() {
@@ -113,7 +114,8 @@ fun RuneDuelApp() {
                     Destination.DUEL -> DuelScreen(guide, { guide = !guide }, combo, {combo=it}, battle,
                         onCast={CombatEngine.cast(battle,combo)?.let{battle=it;combo=RuneCombo()}},
                         onPass={CombatEngine.pass(battle)?.let{battle=it;combo=RuneCombo()}},
-                        onRestart={battle=BattleState();combo=RuneCombo()},
+                        onRestart={battle=BattleState.newDuel(battle.enemyKind);combo=RuneCombo()},
+                        onEnemy={battle=BattleState.newDuel(it);combo=RuneCombo()},
                         modifier=Modifier.weight(1f))
                     Destination.GRIMOIRE -> GrimoireScreen(Modifier.weight(1f))
                     Destination.MAGE -> MageScreen(Modifier.weight(1f))
@@ -195,7 +197,7 @@ private fun Fighter(name: String, dragon: Boolean, modifier: Modifier, fighter:C
 
 @Composable
 private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, onCombo:(RuneCombo)->Unit,
-                       battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,modifier: Modifier) {
+                       battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier: Modifier) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var runeIndex by rememberSaveable { mutableStateOf(0) }
@@ -205,24 +207,41 @@ private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, o
     val rune=runes[runeIndex]
     var confirmPass by remember { mutableStateOf(false) }
     val active=battle.outcome==BattleOutcome.ACTIVE
+    val scroll=rememberScrollState()
+    val scope=rememberCoroutineScope()
+    var playing by remember { mutableStateOf(false) }
+    var chooseEnemy by remember { mutableStateOf(false) }
+    var pendingEnemy by remember { mutableStateOf<EnemyKind?>(null) }
     fun resetDrawing(){strokes.clear();current=emptyList();match=null;feedback=""}
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Column(modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("АРЕНА · ХОД ${battle.turn}",color=Gold,fontWeight=FontWeight.Bold,fontSize=13.sp)
             Spacer(Modifier.weight(1f))
             Text(if(active)"Твой ход" else if(battle.outcome==BattleOutcome.VICTORY)"Победа" else "Поражение",
                 color=if(battle.outcome==BattleOutcome.DEFEAT)Red else Green,fontSize=12.sp)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Fighter(battle.mage.name,false,Modifier.weight(1f),battle.mage)
-            Fighter(battle.enemy.name,true,Modifier.weight(1f),battle.enemy)
+        BattleScene(battle, onPlaying={playing=it})
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            BattleVitals(battle.mage,false,Modifier.weight(1f))
+            BattleVitals(battle.enemy,true,Modifier.weight(1f))
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text(battle.enemyKind.style,Modifier.weight(1f),color=Muted,fontSize=12.sp)
+            Box {
+                TextButton(onClick={chooseEnemy=true},enabled=!playing){Text("Противник ▾")}
+                DropdownMenu(expanded=chooseEnemy,onDismissRequest={chooseEnemy=false}) {
+                    EnemyKind.entries.forEach { kind->
+                        DropdownMenuItem(text={Text(kind.title+" · "+kind.style)},onClick={chooseEnemy=false;pendingEnemy=kind})
+                    }
+                }
+            }
         }
         if(!active) {
             Frame(Modifier.fillMaxWidth()) {
                 Text(if(battle.outcome==BattleOutcome.VICTORY)"✦ ПОБЕДА" else "ПОРАЖЕНИЕ",
                     color=if(battle.outcome==BattleOutcome.VICTORY)Gold else Red,fontSize=25.sp,fontWeight=FontWeight.Bold)
-                Text(if(battle.outcome==BattleOutcome.VICTORY)"Дракон повержен!" else "Измени комбинации и попробуй снова.",color=Muted)
-                Button(onClick={resetDrawing();onRestart()},modifier=Modifier.fillMaxWidth()){Text("Новая дуэль")}
+                Text(if(battle.outcome==BattleOutcome.VICTORY)battle.enemy.name+" повержен!" else "Измени комбинации и попробуй снова.",color=Muted)
+                Button(onClick={resetDrawing();onRestart()},enabled=!playing,modifier=Modifier.fillMaxWidth()){Text("Новая дуэль")}
             }
             BattleLog(battle)
             return@Column
@@ -232,13 +251,14 @@ private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, o
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 battle.forecast().forEachIndexed { index,move ->
                     Column(Modifier.weight(1f).background(Color(0xFF39262D),RoundedCornerShape(8.dp)).padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("✦ ${move.damage}", color = Red, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(when(move.action){EnemyAction.SHIELD->"Щит +${move.damage}";EnemyAction.HEAL->"HP +${move.damage}";EnemyAction.DRAIN->"−${move.damage} HP";else->"✦ ${move.damage}"},
+                            color=when(move.action){EnemyAction.SHIELD->Blue;EnemyAction.HEAL->Green;else->Red},fontWeight=FontWeight.Bold,fontSize=12.sp)
                         Text(move.name, fontSize = 10.sp, color = Muted,textAlign=TextAlign.Center)
                         if(index==0)Text("СЕЙЧАС",fontSize=9.sp,color=Gold)
                     }
                 }
             }
-            Text("Базовый урон · щит и руны контроля уменьшают его",color=Muted,fontSize=10.sp)
+            Text("Первый ход зафиксирован. Дальнейшие действия — прогноз, зависящий от состояния боя.",color=Muted,fontSize=10.sp)
         }
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text(if(freeDraw) "✦" else rune.glyph,color=Gold,fontSize=38.sp,modifier=Modifier.padding(end=8.dp))
@@ -264,7 +284,7 @@ private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, o
         Button(onClick={
             val next=match?.let{combo.add(it,battle.mage.mana)}
             if(next!=null){onCombo(next);resetDrawing()}else feedback="Недостаточно маны или все ячейки заняты"
-        },enabled=match?.accepted==true&&combo.runes.size<9,modifier=Modifier.fillMaxWidth()){Text("Добавить руну в комбо")}
+        },enabled=!playing&&match?.accepted==true&&combo.runes.size<9,modifier=Modifier.fillMaxWidth()){Text("Добавить руну в комбо")}
         Frame(Modifier.fillMaxWidth()) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("КОМБО РУН",Modifier.weight(1f),color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)
@@ -286,16 +306,30 @@ private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, o
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick={onCombo(combo.removeLast())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Убрать руну",fontSize=11.sp)}
             OutlinedButton(onClick={onCombo(RuneCombo())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Сбросить",fontSize=11.sp)}
-            Button(onClick={onCast();resetDrawing()},enabled=combo.runes.isNotEmpty()&&combo.mana<=battle.mage.mana,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Применить",fontSize=11.sp)}
+            Button(onClick={playing=true;onCast();resetDrawing();scope.launch{scroll.scrollTo(0)}},enabled=!playing&&combo.runes.isNotEmpty()&&combo.mana<=battle.mage.mana,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Применить",fontSize=11.sp)}
         }
-        OutlinedButton(onClick={confirmPass=true},modifier=Modifier.fillMaxWidth()){Text("Пропустить ход")}
+        OutlinedButton(onClick={confirmPass=true},enabled=!playing,modifier=Modifier.fillMaxWidth()){Text("Пропустить ход")}
         BattleLog(battle)
         Spacer(Modifier.height(8.dp))
     }
+    pendingEnemy?.let { kind->AlertDialog(onDismissRequest={pendingEnemy=null},title={Text("Новая дуэль")},
+        text={Text("Сразиться с противником «"+kind.title+"»? Текущий бой будет сброшен.")},
+        confirmButton={TextButton(onClick={pendingEnemy=null;resetDrawing();onEnemy(kind)}){Text("Начать")}},
+        dismissButton={TextButton(onClick={pendingEnemy=null}){Text("Отмена")}}) }
     if(confirmPass) AlertDialog(onDismissRequest={confirmPass=false},title={Text("Пропустить ход?")},
-        text={Text("Дракон атакует. Мана восстановится после хода. Неиспользованное комбо будет очищено.")},
-        confirmButton={TextButton(onClick={confirmPass=false;resetDrawing();onPass()}){Text("Пропустить")}},
+        text={Text("Противник выполнит свой ход. Мана восстановится после хода. Неиспользованное комбо будет очищено.")},
+        confirmButton={TextButton(onClick={confirmPass=false;playing=true;resetDrawing();onPass();scope.launch{scroll.scrollTo(0)}}){Text("Пропустить")}},
         dismissButton={TextButton(onClick={confirmPass=false}){Text("Отмена")}})
+}
+
+@Composable
+private fun BattleVitals(fighter:Combatant,enemy:Boolean,modifier:Modifier) {
+    Frame(modifier) {
+        Text(fighter.name,fontSize=13.sp,fontWeight=FontWeight.Bold)
+        Meter("${fighter.hp} / ${fighter.maxHp} HP",fighter.hp.toFloat()/fighter.maxHp,if(enemy)Red else Green)
+        Meter("${fighter.mana} / ${fighter.maxMana} MP",fighter.mana.toFloat()/fighter.maxMana.coerceAtLeast(1),Blue)
+        Text("Щит ${fighter.shield} · +${fighter.regen} MP"+(if(fighter.boost>0)" · Сила +${fighter.boost}" else ""),color=Muted,fontSize=10.sp)
+    }
 }
 
 @Composable
