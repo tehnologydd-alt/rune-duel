@@ -31,6 +31,7 @@ internal object RigPoseEditing {
         return ((direction(to)-direction(from)+540f)%360f)-180f
     }
     fun drag(profile:RigProfile,key:String,handles:Map<String,RigHandle>,delta:Offset,factor:Float):RigProfile {
+        if(profile[key]?.locked==true)return profile
         val selected=handles[key]?:return profile
         val name=id(key)
         val actor=root(key)
@@ -38,12 +39,21 @@ internal object RigPoseEditing {
         val result=profile.toMutableMap()
         fun turn(k:String,degrees:Float){
             val old=result[k]?:RigAdjustment()
+            if(old.locked)return
             result[k]=old.copy(angle=((old.angle+degrees+540f)%360f)-180f).bounded()
+        }
+        // Weapon ends always translate independently, even in the pose tool.
+        if(name.endsWith("_tip")||name.endsWith("_tail")){
+            val d=rotatePoint(delta,Offset.Zero,-selected.axes)/factor.coerceAtLeast(.001f)
+            val old=result[key]?:RigAdjustment()
+            result[key]=old.copy(dx=old.dx+d.x,dy=old.dy+d.y).bounded()
+            return result
         }
         // Endpoint IK: root and middle rotations are the only changed values.
         if(name.endsWith("_hand")&&JointCatalog.spec(actor,name.removeSuffix("_hand"))!=null){
             val upperKey=key.removeSuffix("_hand")
             val lowerKey=upperKey+"_lower"
+            if(profile[upperKey]?.locked==true||profile[lowerKey]?.locked==true)return profile
             val a=handles[upperKey]?.center
             val b=handles[lowerKey]?.center
             val c=selected.center
