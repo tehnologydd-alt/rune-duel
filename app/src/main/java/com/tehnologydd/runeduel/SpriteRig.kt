@@ -67,7 +67,7 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
         val x=p.x-p.px*w;val y=p.y-p.py*h
         clipRect(left=x-1,top=y+h*lowerSlice-1,right=x+w+1,bottom=y+h+1){
             withTransform({translate(x,y);scale(w/im.width,h/im.height,Offset.Zero)}){
-                drawImage(im,alpha=alpha,filterQuality=FilterQuality.Medium)
+                drawImage(im,dstSize=IntSize(im.width,im.height),alpha=alpha,filterQuality=FilterQuality.Medium)
             }
         }
     }
