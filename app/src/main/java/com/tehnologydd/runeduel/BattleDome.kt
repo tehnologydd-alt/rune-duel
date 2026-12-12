@@ -138,50 +138,55 @@ internal fun frontalOpacity(phase:Float):Float {
     return ease((phase-.17f)/.16f)*ease((1f-phase)/.24f)
 }
 
-/** A finite curved screen in front of the defender; no ground ring or enclosing dome. */
-internal data class FrontWard(val center:Offset,val halfWidth:Float,val halfHeight:Float){
-    val contact get()=center
-    fun point(u:Float,v:Float)=center+Offset(u*halfWidth,v*halfHeight)
-    fun outline():Path=Path().apply{
-        fun at(u:Float,v:Float)=point(u,v)
-        val p=at(-.84f,-.78f);moveTo(p.x,p.y)
-        fun curve(a:Offset,b:Offset,c:Offset)=cubicTo(a.x,a.y,b.x,b.y,c.x,c.y)
-        curve(at(-.46f,-1.05f),at(.46f,-1.05f),at(.84f,-.78f))
-        curve(at(1.06f,-.42f),at(1.06f,.42f),at(.84f,.78f))
-        curve(at(.46f,1.05f),at(-.46f,1.05f),at(-.84f,.78f))
-        curve(at(-1.06f,.42f),at(-1.06f,-.42f),p)
+/** A vertical front half-cylinder rooted on the arena floor.
+ * Both horizontal edges have the same projected arc: no taper, cap or rear wall.
+ * u is the angular coordinate (-1..1); v is height above the ground (0..1).
+ */
+internal data class FrontWard(val base:Offset,val halfWidth:Float,val height:Float,val depth:Float){
+    fun point(u:Float,v:Float):Offset {
+        val angle=u.coerceIn(-1f,1f)*1.12f
+        return base+Offset(halfWidth*sin(angle)/sin(1.12f),depth*(cos(angle)-cos(1.12f))/(1f-cos(1.12f))-height*v)
+    }
+    val contact get()=point(0f,.54f)
+    fun arc(v:Float,start:Float=-1f,end:Float=1f):Path=Path().apply{
+        val p=point(start,v);moveTo(p.x,p.y)
+        for(i in 1..32){val q=point(start+(end-start)*i/32f,v);lineTo(q.x,q.y)}
+    }
+    fun outline(growth:Float=1f):Path=Path().apply{
+        val p=point(-1f,0f);moveTo(p.x,p.y)
+        for(i in 1..32){val q=point(-1f+2f*i/32f,0f);lineTo(q.x,q.y)}
+        for(i in 0..32){val q=point(1f-2f*i/32f,growth);lineTo(q.x,q.y)}
         close()
     }
 }
 internal fun heroFrontWard(w:Float,h:Float,hand:Offset):FrontWard {
-    val rx=min(w*.39f,h*.22f)
-    val ry=rx*.84f
-    return FrontWard(Offset((hand.x*.38f+w*.5f*.62f).coerceIn(rx,w-rx),
-        (hand.y-ry*.48f).coerceIn(h*.28f+ry*.15f,h-ry)),rx,ry)
+    // First person: the wall is on the visible floor ahead of the player,
+    // and the top extends above the viewpoint, without following the hand in Y.
+    return FrontWard(Offset(w*.5f,h*.91f),w*.43f,h*.64f,-h*.038f)
 }
 internal fun enemyFrontWard(feet:Offset,height:Float,hand:Offset,w:Float):FrontWard {
-    val rx=min(w*.40f,height*.62f)
-    val ry=height*.57f
-    return FrontWard(Offset(feet.x*.83f+hand.x*.17f,feet.y-height*.53f),rx,ry)
+    val rx=min(w*.43f,height*.68f)
+    return FrontWard(feet+Offset(0f,height*.035f),rx,height*1.18f,height*.075f)
 }
 
-internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,time:Float,impact:Float=0f){
+internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,time:Float,impact:Float=0f,growth:Float=1f){
     val a=opacity.coerceIn(0f,1f)
-    if(a<=.001f)return
-    val shape=ward.outline()
+    val g=growth.coerceIn(0f,1f)
+    if(a<=.001f||g<=.001f)return
+    val shape=ward.outline(g)
     val r=ward.halfWidth
     val unit=(r*.014f).coerceAtLeast(.8f)
     val pi=PI.toFloat()
     clipPath(shape){
-        // Curved translucent surface: cool edge refraction and irregular soft light.
-        withTransform({translate(ward.center.x,ward.center.y);scale(r,ward.halfHeight,Offset.Zero)}){
-            drawCircle(Brush.radialGradient(0f to tint.copy(alpha=.012f*a),.54f to tint.copy(alpha=.035f*a),
-                .83f to tint.copy(alpha=.11f*a),1f to tint.copy(alpha=.30f*a),center=Offset.Zero,radius=1f),1.5f,Offset.Zero)
-        }
-        repeat(10){i->
-            val x=sin(time*.8f+i*2.39f)*.84f
-            val y=cos(time*.6f+i*1.77f)*.80f
-            val p=ward.point(x,y)
+        // Translucent curved energy curtain, with refraction-like brightness at the sides.
+        drawPath(shape,Brush.horizontalGradient(
+            0f to tint.copy(alpha=.24f*a),.14f to tint.copy(alpha=.08f*a),
+            .50f to tint.copy(alpha=.022f*a),.86f to tint.copy(alpha=.08f*a),
+            1f to tint.copy(alpha=.24f*a),startX=ward.base.x-r,endX=ward.base.x+r))
+        repeat(12){i->
+            val x=sin(time*.8f+i*2.39f)*.91f
+            val v=((i*.618034f+time*.11f)%1f)*g
+            val p=ward.point(x,v)
             val radius=r*(.12f+i%3*.055f)
             val pulse=.3f+.7f*(.5f+.5f*sin(time*2f+i))
             drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.16f*a*pulse),Color.Transparent),p,radius),radius,p)
@@ -192,7 +197,7 @@ internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,tim
             val point=ward.contact
             val fade=(1f-q)*a
             val radius=r*(.10f+q*.85f)
-            val aspect=ward.halfHeight*2f/r*.57f
+            val aspect=(ward.height/r*.40f).coerceIn(.65f,1.25f)
             withTransform({translate(point.x,point.y);scale(1f,aspect,Offset.Zero)}){
                 val wave=Brush.radialGradient(0f to Color.Transparent,.68f to Color.Transparent,
                     .84f to tint.copy(alpha=.10f*fade),.94f to tint.copy(alpha=.48f*fade),
@@ -209,17 +214,30 @@ internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,tim
             }
         }
     }
-    // Diffuse edge with moving, broken glints. No continuous hard outline.
-    drawPath(shape,tint.copy(alpha=.035f*a),style=Stroke(unit*12))
-    drawPath(shape,tint.copy(alpha=.085f*a),style=Stroke(unit*5))
-    repeat(14){i->
-        val side=i%2
-        val t=((i*.618034f+time*.09f)%1f)*2f-1f
-        val p=if(side==0)ward.point(t,if(i%4==0)-.90f else .90f)
-            else ward.point(if(i%4==1)-.93f else .93f,t*.78f)
-        val pulse=.25f+.75f*(.5f+.5f*sin(time*4f+i*2f))
-        val glow=unit*(5f+i%3*2f)
+    // Ground light and the rising energy crest: only open front arcs, no full ellipse.
+    val base=ward.arc(0f)
+    drawPath(base,tint.copy(alpha=.09f*a),style=Stroke(unit*12,cap=StrokeCap.Round))
+    drawPath(base,tint.copy(alpha=.38f*a),style=Stroke(unit*2,cap=StrokeCap.Round))
+    val crest=ward.arc(g)
+    drawPath(crest,tint.copy(alpha=.07f*a),style=Stroke(unit*12,cap=StrokeCap.Round))
+    drawPath(crest,tint.copy(alpha=.24f*a),style=Stroke(unit*3,cap=StrokeCap.Round))
+    // Edges are soft vertical streams rather than a rigid drawn frame.
+    for(side in listOf(-1f,1f)){
+        val low=ward.point(side,0f);val high=ward.point(side,g)
+        drawLine(tint.copy(alpha=.10f*a),low,high,unit*8,cap=StrokeCap.Round)
+        drawLine(tint.copy(alpha=.21f*a),low,high,unit*1.8f,cap=StrokeCap.Round)
+    }
+    repeat(22){i->
+        val u=if(i%3==0)if(i%2==0)-.97f else .97f else sin(i*2.39f)*.95f
+        val v=((i*.618034f+time*(.12f+i%3*.035f))%1f)*g
+        val p=ward.point(u,v)
+        val pulse=sin(v/g*pi).coerceAtLeast(0f)*(.35f+.65f*(.5f+.5f*sin(time*4f+i*2f)))
+        val glow=unit*(4f+i%3*2f)
         drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.48f*a*pulse),Color.Transparent),p,glow),glow,p)
         drawCircle(Color.White.copy(alpha=.68f*a*pulse),unit*.6f,p)
     }
+}
+internal fun frontalGrowth(phase:Float):Float {
+    val t=((phase-.17f)/.23f).coerceIn(0f,1f)
+    return t*t*(3f-2f*t)
 }
