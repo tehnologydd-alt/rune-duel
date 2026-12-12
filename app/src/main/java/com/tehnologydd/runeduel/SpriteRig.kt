@@ -74,8 +74,9 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
 }
 /** Stable z-order overrides, independent of parent-child transform evaluation. */
 private class RigPainter(val actor:String,val cal:RigCalibration,val images:Map<String,ImageBitmap>,val alpha:Float){
+    var world:(Offset)->Offset={it}
     private val items=mutableListOf<Pair<Int,RigPart>>()
-    fun add(p:RigPart,key:String=p.id){items.add(cal.layer("$actor/$key") to p)}
+    fun add(p:RigPart,key:String=p.id){items.add(cal.layer("$actor/$key") to p);cal.observePart?.invoke("$actor/$key",p,world)}
     fun draw(scope:DrawScope){with(scope){items.sortedBy{it.first}.forEach{part(images,it.second,alpha)}}}
 }
 internal fun inheritPart(base:RigPart,parent:RigPart,child:RigPart):RigPart {
@@ -177,6 +178,7 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     val bodyBase=when(kind){EnemyKind.GUARDIAN->RigPart("torso_front",body,158f,145f,125f);EnemyKind.WITCH->RigPart("torso_02",body,140f,85f,104f);else->null}
     var bodyActual:RigPart?=null
     fun world(p:Offset)=root+rotatePoint(breathing(p),pivot,turn)*k
+    painter.world=::world
     bodyActual=bodyBase?.let{calibration.adjust(prefix+it.id,it,world=::world,worldAngle=turn)}
     fun adjusted(p:RigPart,parentAngle:Float=0f):RigPart {
         val base=bodyBase;val actual=bodyActual
