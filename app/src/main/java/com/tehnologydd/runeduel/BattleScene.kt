@@ -101,12 +101,12 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
-            val mageScale=unit*2.1f;val enemyScale=unit*1.02f
+            val isDragonEnemy=battle.enemyKind==EnemyKind.DRAGON
+            val mageScale=unit*2.1f;val enemyScale=unit*1.02f*(if(isDragonEnemy)1f else .82f)
             val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
             val ep=ArenaPerspective.feet(w,h)
-            val rigHeight=ArenaPerspective.rigHeight(w,h)
+            val rigHeight=ArenaPerspective.rigHeight(w,h,isDragonEnemy)
             val dragonBounds=ArenaPerspective.dragonBounds(w,h)
-            val isDragonEnemy=battle.enemyKind==EnemyKind.DRAGON
             val dome=enemyDome(ep,rigHeight,w,h,isDragonEnemy)
             val enemyBarrier=if(enemyBlocking)barrierEnvelope(p) else 0f
             val enemyTint=when(battle.enemyKind){
@@ -120,7 +120,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,calibration)
             val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
-                val sh=ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width)
+                val sh=ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
             }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
@@ -148,7 +148,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }else if(mageRig==null)withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             magicDome(heroDome,heroTint,mageBarrier,time,true,if(e?.toEnemy==false)ripple else 0f)
             val mageHand=mageRig?.ward?:if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
-            val enemyCore=if(anchors!=null)anchors.impact else if(enemySprite!=null)ep-Offset(0f,ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
+            val enemyCore=if(anchors!=null)anchors.impact else if(enemySprite!=null)ep-Offset(0f,ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)*.52f) else ep-Offset(0f,60*enemyScale)
             if(e!=null) {
                 val mageWeapon=mageRig?.cast?:if(firstPerson&&staff!=null){
                     val sh=min(h*.66f,w*.32f*staff.height/staff.width)
@@ -231,7 +231,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                             if(t in 0f..1f)shot(t,(i-1)*.13f,.76f)
                         }
                     }else if(p in .26f.. .60f)shot(travel,0f,1f)
-                    if(p>=.59f){
+                    if(p>=.59f&&e.absorbed<e.amount){
                         val q=((p-.59f)/.41f).coerceIn(0f,1f)
                         val fade=(1-q).coerceIn(0f,1f)
                         val strength=if(e.critical)1.45f else 1f
