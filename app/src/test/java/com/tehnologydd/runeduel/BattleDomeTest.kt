@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
+import com.tehnologydd.runeduel.domain.EnemyKind
 
 class BattleDomeTest {
     @Test fun domeHasGroundRimAndRaisedApex(){
@@ -36,6 +37,33 @@ class BattleDomeTest {
         assertEquals(w*.74f,ArenaPerspective.dragonBounds(w,h).width,.001f)
         assertEquals(h*.37f,ArenaPerspective.dragonBounds(w,h).height,.001f)
         assertEquals(minOf(h*.315f,w*.535f),ArenaPerspective.spriteHeight(w,h,1f,true),.001f)
+    }
+    @Test fun witchAloneMovesBackAndShrinks(){
+        val w=360f;val h=600f
+        val guardian=ArenaPerspective.enemyHeight(w,h,EnemyKind.GUARDIAN)
+        assertEquals(ArenaPerspective.rigHeight(w,h),guardian,.001f)
+        assertEquals(guardian*.85f,ArenaPerspective.enemyHeight(w,h,EnemyKind.WITCH),.001f)
+        assertEquals(ArenaPerspective.feet(w,h),ArenaPerspective.enemyFeet(w,h,EnemyKind.DRAGON))
+        assertTrue(ArenaPerspective.enemyFeet(w,h,EnemyKind.WITCH).y<ArenaPerspective.feet(w,h).y)
+    }
+    @Test fun frontalWardBeginsAfterArmLiftAndFadesBeforeArmLowers(){
+        assertEquals(0f,frontalOpacity(.16f),.001f)
+        assertTrue(defenseLift(.16f)>.7f)
+        assertEquals(1f,frontalOpacity(.59f),.001f)
+        assertEquals(1f,defenseLift(.59f),.001f)
+        assertTrue(frontalOpacity(.88f)<defenseLift(.88f))
+        assertEquals(0f,frontalOpacity(1f),.001f)
+        assertEquals(0f,defenseLift(1f),.001f)
+    }
+    @Test fun frontalWardStaysWithinArenaAndTracksHand(){
+        val w=360f;val h=800f
+        val a=heroFrontWard(w,h,Offset(120f,560f))
+        val b=heroFrontWard(w,h,Offset(180f,490f))
+        assertTrue(a.halfWidth*2<w)
+        assertTrue(a.halfHeight*2<h*.45f)
+        assertTrue(b.center.y<a.center.y)
+        assertTrue(b.center.x>a.center.x)
+        assertEquals(b.center,b.contact)
     }
     @Test fun transientBarrierDoesNotRemainVisible(){
         assertEquals(0f,barrierEnvelope(0f),.0001f)
