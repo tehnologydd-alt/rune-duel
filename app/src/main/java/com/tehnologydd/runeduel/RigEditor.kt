@@ -48,6 +48,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     var message by remember{mutableStateOf("Выбери деталь и перетащи её пальцем.")}
     var confirmReset by remember{mutableStateOf(false)}
     var fullPreview by remember{mutableStateOf(false)}
+    var poseMode by remember{mutableStateOf(true)}
+    var showBones by remember{mutableStateOf(true)}
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     val prefix=actor.name.lowercase()+"/"
     val parts=when(actor){
@@ -96,14 +98,19 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val rigHeight=ArenaPerspective.enemyHeight(virtualW,virtualH,kind)
     val currentActor by rememberUpdatedState(actor)
     val currentSelected by rememberUpdatedState(selected)
+    val currentPoseMode by rememberUpdatedState(poseMode)
     val updateDrag by rememberUpdatedState<(Offset)->Unit>({delta->
         val key=currentSelected
         val h=handles[key]
         if(h!=null){
             val factor=if(currentActor==EditorActor.MAGE)virtualW/300f else ArenaPerspective.enemyHeight(virtualW,virtualH,if(currentActor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN)/300f
-            val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor
-            val old=draft[key]?:RigAdjustment()
-            draft=draft+(key to old.copy(dx=old.dx+d.x,dy=old.dy+d.y).bounded())
+            if(currentPoseMode){
+                draft=RigPoseEditing.drag(draft,key,handles,delta,factor)
+            }else{
+                val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor
+                val old=draft[key]?:RigAdjustment()
+                draft=draft+(key to old.copy(dx=old.dx+d.x,dy=old.dy+d.y).bounded())
+            }
         }
     })
     LaunchedEffect(playing,motion){
@@ -136,6 +143,11 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={actor=item;playing=false;motion=PreviewMotion.IDLE},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    FilterChip(selected=poseMode,onClick={poseMode=true},label={Text("Поза · IK",fontSize=11.sp)})
+                    FilterChip(selected=!poseMode,onClick={poseMode=false},label={Text("Крепления",fontSize=11.sp)})
+                    FilterChip(selected=showBones,onClick={showBones=!showBones},label={Text("Кости",fontSize=11.sp)})
                 }
                 if(fullPreview)EditorChoice("Деталь",selected,keys){selected=it}
                 if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
@@ -170,6 +182,10 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                             val tint=if(actor==EditorActor.WITCH)Color(0xFFA7C4FF) else Color(0xFFB6E8DC)
                             drawFrontWard(enemyFrontWard(ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,anchor.ward,virtualW),tint,frontalOpacity(phase),phase*2f,growth=frontalGrowth(phase))
                         }
+                        if(showBones)handles.values.forEach{h->
+                            val parent=RigPoseEditing.parent(h.key,handles.keys)?.let{handles[it]}
+                            if(parent!=null)drawLine(Color(0xFF63DFD4).copy(alpha=.62f),parent.center,h.center,1.6f)
+                        }
                         handles.values.forEach{h->
                             val color=if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
                             drawCircle(color,if(h.key==selected)7f else 3f,h.center,style=Stroke(1.5f))
@@ -181,7 +197,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         }
                     }
                 }
-                Text("Золото — выбранное крепление · оранжевый — источник магии · голубой — защита",fontSize=10.sp,color=Gold)
+                Text(if(poseMode)"Поза: потяни кисть или стопу — локоть или колено согнутся, длина костей сохранится." else "Крепления: настрой положение и размер спрайта. Дочерние детали следуют за родителем.",fontSize=11.sp,color=Gold)
+                Text("Золото — выбранный шарнир · бирюзовый — связь костей",fontSize=10.sp,color=Gold)
                 Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                     PreviewMotion.entries.forEach{item->
                         FilterChip(selected=motion==item,onClick={motion=item;playing=false;phase=.5f},label={Text(item.label,fontSize=10.sp)},modifier=Modifier.weight(1f))
@@ -198,6 +215,13 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
                     }
                     EditorChoice("Деталь",selected,keys){selected=it}
+                    Text("План отрисовки",fontSize=12.sp,color=Gold)
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        listOf(-1 to "Задний",0 to "Обычный",1 to "Передний").forEach{(z,label)->
+                            FilterChip(selected=(if(a.layer==0&&a.front)1 else a.layer)==z,onClick={set(a.copy(layer=z,front=z==1))},label={Text(label,fontSize=11.sp)},modifier=Modifier.weight(1f))
+                        }
+                    }
+                    if(!poseMode){
                     Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                         Text("Точная настройка",fontSize=11.sp,color=Gold,modifier=Modifier.weight(1f))
                         listOf("←" to Offset(-1f,0f),"↑" to Offset(0f,-1f),"↓" to Offset(0f,1f),"→" to Offset(1f,0f)).forEach{(label,d)->
@@ -207,7 +231,9 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     EditSlider("X",a.dx,-150f..150f){set(a.copy(dx=it))}
                     EditSlider("Y",a.dy,-150f..150f){set(a.copy(dy=it))}
                     EditSlider("Размер",a.scale,.35f..2.5f){set(a.copy(scale=it))}
+                    }
                     EditSlider("Угол",a.angle,-180f..180f){set(a.copy(angle=it))}
+                    if(!poseMode){
                     EditSlider("Центр вращения X",a.pivotX,-1f..1f){set(a.copy(pivotX=it))}
                     EditSlider("Центр вращения Y",a.pivotY,-1f..1f){set(a.copy(pivotY=it))}
                     if(!selected.endsWith("_fingers")){
@@ -217,6 +243,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Checkbox(checked=a.flip,onCheckedChange={set(a.copy(flip=it))});Text("Отразить",fontSize=12.sp,modifier=Modifier.weight(1f))
                         
+                    }
                     }
                     Row{
                         TextButton(onClick={draft=draft-selected}){Text("Сброс детали",fontSize=11.sp)}
@@ -247,8 +274,8 @@ private fun partLabel(id:String):String {
     if(label!=null)return label+partLabel(key.substringBeforeLast('_'))
     return when(key){
     "grip_hand_basic_fingers","grip_hand_gold_fingers","arm_01_fingers"->"Пальцы поверх рукояти"
-    "head_idle"->"Голова";"torso_front","torso_02"->"Корпус";"arm_01"->"Рука с оружием";"arm_02","arm_03"->"Защитная рука"
-    "leg_front_left"->"Левая нога";"leg_front_right"->"Правая нога";"shield"->"Щит";"hammer"->"Молот";"hood_01"->"Капюшон";"robe_01"->"Юбка";"cloak_01"->"Плащ"
+    "hood_front"->"Капюшон · передняя кромка";"head_idle"->"Голова";"torso_front","torso_02"->"Корпус";"arm_01"->"Рука с оружием";"arm_02","arm_03"->"Защитная рука"
+    "leg_front_left"->"Левая нога";"leg_front_right"->"Правая нога";"shield"->"Щит";"hammer"->"Молот";"hood_01"->"Капюшон · основание";"robe_01"->"Юбка";"cloak_01"->"Плащ"
     "staff_ice"->"Ледяной посох";"staff_fire"->"Огненный посох";"staff_amethyst"->"Аметистовый посох";"staff_nature"->"Природный посох";"staff_skull"->"Посох черепа"
     "grip_hand_basic","grip_hand_gold"->"Правая рука";"cast_hand_basic"->"Базовая левая рука";"cast_hand_gold"->"Золотая левая рука";"cast_hand_royal"->"Королевская левая рука";else->id
     }
