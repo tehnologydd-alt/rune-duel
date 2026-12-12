@@ -182,7 +182,7 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
             }
             SpellVisual.EMBERS->{
                 repeat(7){i->
-                    val t=(f*1.25f-i*.035f).coerceIn(0f,1f)
+                    val t=(f-i*.035f*sin(f*pi)).coerceIn(0f,1f)
                     val q=from+(target-from)*t+n*sin(t*pi)*(i-3)*12f*u
                     fireCore(q,d,(8f+i%3*2f)*u*depth,pal,time+i,.85f){pt,r,a->projectile(pt,r,a,angle)}
                 }
@@ -190,7 +190,7 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
             SpellVisual.ICE,SpellVisual.BLIZZARD->{
                 val count=if(style==SpellVisual.BLIZZARD)9 else 4
                 repeat(count){i->
-                    val t=(f-i*.025f).coerceAtLeast(0f)
+                    val t=(f-i*.025f*sin(f*pi)).coerceIn(0f,1f)
                     val spread=(i-(count-1)/2f)*u*13f*sin(t*pi)
                     val q=from+(target-from)*t+n*spread
                     val r=(if(i==0)25f else 13f+rand(i)*9f)*u*depth
@@ -261,6 +261,22 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
         if(e.absorbed>0)return
         val q=((p-SpellVisuals.CONTACT)/(1f-SpellVisuals.CONTACT)).coerceIn(0f,1f)
         val fade=1f-q
+        if(style==SpellVisual.DRAIN){
+            // Visible mana returning to the witch along three curved strands.
+            for(lane in 0..2){
+                val start=(q*1.4f-.35f).coerceIn(0f,1f)
+                val end=(q*1.4f).coerceIn(0f,1f)
+                val path=Path().apply{
+                    for(i in 0..24){
+                        val t=start+(end-start)*i/24f
+                        val at=target+(from-target)*t+n*sin(t*pi*2+lane*2.094f)*u*17f*sin(t*pi)
+                        if(i==0)moveTo(at.x,at.y)else lineTo(at.x,at.y)
+                    }
+                }
+                energyLine(path,pal,2.6f*u,fade*.85f)
+            }
+            glow(from,24f*u,pal.light,fade*.46f)
+        }
         val r=(22f+q*92f)*u
         glow(target,r*1.6f,pal.dark,.32f*fade)
         glow(target,r*.75f,pal.light,.58f*fade)
