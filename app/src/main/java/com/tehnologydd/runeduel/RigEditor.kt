@@ -92,7 +92,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     }
     val handles=remember{mutableMapOf<String,RigHandle>()}
     val virtualW=360f;val virtualH=600f
-    val rigHeight=min(virtualH*.47f,virtualW*.79f)
+    val rigHeight=ArenaPerspective.rigHeight(virtualW,virtualH)
     val currentActor by rememberUpdatedState(actor)
     val currentSelected by rememberUpdatedState(selected)
     val updateDrag by rememberUpdatedState<(Offset)->Unit>({delta->
@@ -159,8 +159,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         val cal=RigCalibration(draft){handles[it.key]=it}
                         val anchor=when(actor){
                             EditorActor.MAGE->drawMageRig(images,virtualW,virtualH,pose,selectedStaff,selectedHand,cal)
-                            EditorActor.GUARDIAN->drawEnemyRig(EnemyKind.GUARDIAN,images,Offset(virtualW*.53f,virtualH*.65f),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
-                            EditorActor.WITCH->drawEnemyRig(EnemyKind.WITCH,images,Offset(virtualW*.53f,virtualH*.65f),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
+                            EditorActor.GUARDIAN->drawEnemyRig(EnemyKind.GUARDIAN,images,ArenaPerspective.feet(virtualW,virtualH),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
+                            EditorActor.WITCH->drawEnemyRig(EnemyKind.WITCH,images,ArenaPerspective.feet(virtualW,virtualH),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
                         }
                         handles.values.forEach{h->
                             val color=if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
