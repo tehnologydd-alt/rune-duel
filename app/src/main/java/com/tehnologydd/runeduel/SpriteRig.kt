@@ -50,7 +50,7 @@ private fun RigPart.extent(im:ImageBitmap):Offset {
     val fit=min(width/im.width,height/im.height)
     return Offset(im.width*fit,im.height*fit)
 }
-private fun RigPart.socket(images:Map<String,ImageBitmap>,u:Float,v:Float):Offset {
+internal fun RigPart.socket(images:Map<String,ImageBitmap>,u:Float,v:Float):Offset {
     val im=images[id]?:return pivot
     val extent=extent(im)
     val local=Offset((u-px)*extent.x*(if(mirror)-1 else 1),(v-py)*extent.y)
@@ -71,7 +71,7 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
         }
     }
 }
-internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap>,feet:Offset,height:Float,pose:RigPose,attacking:Boolean,hit:Boolean):RigAnchors?{
+internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap>,feet:Offset,height:Float,pose:RigPose,attacking:Boolean,hit:Boolean,calibration:RigCalibration=RigCalibration()):RigAnchors?{
     if(!images.keys.containsAll(RigCatalog.parts(kind)))return null
     val k=(height/300f).coerceAtLeast(.01f)
     val b=pose.breathe;val a=pose.anticipation;val r=pose.release;val hitP=pose.recoil
@@ -83,13 +83,17 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     val alpha=1f-pose.fall*.50f
     var cast=Offset(body,125f+y);var impact=Offset(body,155f+y);var guardPoint:Offset?=null
     val g=pose.guard
+    val prefix=kind.name.lowercase()+"/"
+    fun world(p:Offset)=root+rotatePoint(p,pivot,turn)*k
+    fun adjusted(p:RigPart,parentAngle:Float=0f)=calibration.adjust(prefix+p.id,p,parentAngle=parentAngle,world=::world,worldAngle=turn)
+    fun socket(p:RigPart,u:Float,v:Float)=calibration.socket(prefix+p.id,p,images,u,v)
     withTransform({
         translate(root.x,root.y)
         scale(k,k,Offset.Zero)
         rotate(turn,pivot)
     }){
         fun p(id:String,x:Float,yy:Float,w:Float,h:Float,px:Float=.5f,py:Float=.5f,angle:Float=0f,mirror:Boolean=false):RigPart {
-            val item=RigPart(id,x,yy,w,h,px,py,angle,mirror)
+            val item=adjusted(RigPart(id,x,yy,w,h,px,py,angle,mirror))
             part(images,item,alpha)
             return item
         }
@@ -116,45 +120,47 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 p("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f)
                 p("torso_front",body,158f+y,145f,125f)
                 // One transform per arm and weapon. Grip is the center of the actual fist.
-                val left=RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, a*17+r*34-hitP*3)
-                val right=RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, g*36)
-                val grip=left.socket(images,.65f,.90f)
+                val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, a*17+r*34-hitP*3))
+                val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, g*36))
+                val grip=socket(left,.65f,.90f)
                 part(images,left,alpha)
-                val hammer=p("hammer",grip.x,grip.y,74f,158f,.50f,.70f,left.angle-58f)
+                val hammer=adjusted(RigPart("hammer",grip.x,grip.y,74f,158f,.50f,.70f,left.angle-58f),left.angle)
+                part(images,hammer,alpha)
                 // Redraw only the fist over the handle; the head stays outside the forearm.
-                part(images,left,alpha,.81f)
+                if(!calibration.front(prefix+"hammer"))part(images,left,alpha,.81f)
                 part(images,right,alpha)
-                val hold=right.socket(images,.38f,.88f)
-                val shield=p("shield",hold.x,hold.y,84f,115f,.50f,.68f,right.angle*.65f)
+                val hold=socket(right,.38f,.88f)
+                val shield=adjusted(RigPart("shield",hold.x,hold.y,84f,115f,.50f,.68f,right.angle*.65f),right.angle)
+                part(images,shield,alpha)
                 p("head_idle",body,107f+y,69f,75f,.5f,.80f,0f)
-                cast=hammer.socket(images,.50f,.13f)
-                guardPoint=shield.socket(images,.50f,.44f)
+                cast=socket(hammer,.50f,.13f)
+                guardPoint=socket(shield,.50f,.44f)
                 impact=Offset(body,158f+y)
             }
             EnemyKind.WITCH->{
                 p("cloak_01",body,176f+y,156f,142f,.5f,.12f,-r*1.5f)
                 p("robe_01",body,176f+y,127f,132f,.5f,.12f,0f)
                 p("torso_02",body,140f+y,85f,104f)
-                val left=RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,a*18+r*30)
-                val right=RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,g*108f)
-                val grip=left.socket(images,.12f,.86f)
+                val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,a*18+r*30))
+                val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,g*108f))
+                val grip=socket(left,.12f,.86f)
                 part(images,left,alpha)
-                val staff=p("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,left.angle-17f)
-                part(images,left,alpha,.79f)
+                val staff=adjusted(RigPart("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,left.angle-17f),left.angle)
+                part(images,staff,alpha)
+                if(!calibration.front(prefix+"staff_ice"))part(images,left,alpha,.79f)
                 part(images,right,alpha)
                 p("hood_01",body,78f+y,89f,91f,.50f,.48f)
                 p("head_idle",body,96f+y,43f,51f,.5f,.82f)
-                cast=staff.socket(images,.50f,.10f)
-                guardPoint=right.socket(images,.83f,.86f)
+                cast=socket(staff,.50f,.10f)
+                guardPoint=socket(right,.83f,.86f)
                 impact=Offset(body,143f+y)
             }
         }
     }
-    fun world(p:Offset)=root+rotatePoint(p,pivot,turn)*k
     return RigAnchors(world(cast),world(impact),world(guardPoint?:impact))
 }
 
-internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String,drawWard:(Offset)->Unit={}):RigAnchors?{
+internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String,calibration:RigCalibration=RigCalibration(),drawWard:(Offset)->Unit={}):RigAnchors?{
     val gripId=if(handId=="cast_hand_gold"||handId=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     if(!images.keys.containsAll(listOf(handId,gripId,staffId)))return null
     val alpha=1f-pose.fall*.58f
@@ -163,18 +169,19 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     val gripH=min(height*.34f,width*.45f)
     val staffH=min(height*.78f,width*1.35f)
     val angle=pose.sway*.65f-pose.release*12f+pose.anticipation*6f+pose.recoil*3f
-    val grip=RigPart(gripId,width*.91f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true)
+    fun adjusted(p:RigPart,parentAngle:Float=0f)=calibration.adjust("mage/"+p.id,p,unit=width/300f,parentAngle=parentAngle)
+    fun socket(p:RigPart,u:Float,v:Float)=calibration.socket("mage/"+p.id,p,images,u,v)
+    val grip=adjusted(RigPart(gripId,width*.91f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true))
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
-    val gripPoint=grip.socket(images,if(gripId=="grip_hand_gold").735f else .755f,.22f)
-    val staff=RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,angle)
-    part(images,staff,alpha)
-    part(images,grip,alpha)
-    val hand=RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
-        -pose.sway*.7f-pose.guard*12f)
-    val ward=hand.socket(images,.65f,.37f)-Offset(0f,height*.035f)
+    val gripPoint=socket(grip,if(gripId=="grip_hand_gold").735f else .755f,.22f)
+    val staff=adjusted(RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,grip.angle),grip.angle)
+    if(calibration.front("mage/"+staffId)){part(images,grip,alpha);part(images,staff,alpha)}else{part(images,staff,alpha);part(images,grip,alpha)}
+    val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
+        -pose.sway*.7f-pose.guard*12f))
+    val ward=socket(hand,.65f,.37f)-Offset(0f,height*.035f)
     drawWard(ward)
     part(images,hand,alpha)
-    return RigAnchors(staff.socket(images,.50f,.10f),Offset(width*.50f,height*.82f),ward)
+    return RigAnchors(socket(staff,.50f,.10f),Offset(width*.50f,height*.82f),ward)
 }
 
 
