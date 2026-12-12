@@ -102,6 +102,22 @@ fun RuneDuelApp() {
     var rigEditor by rememberSaveable{mutableStateOf(false)}
     var rigProfile by remember(context){mutableStateOf(RigProfiles.load(context))}
     val artScope=rememberCoroutineScope()
+    fun recoveryMap():RigProfile {
+        val raw=context.getSharedPreferences("rig_editor_draft",0).getString("draft",null)
+        return runCatching{raw?.let(RigProfiles::decode)?:rigProfile}.getOrDefault(rigProfile)
+    }
+    var recoveryMessage by remember{mutableStateOf("")}
+    val recoveryExport=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+        if(uri!=null){
+            val map=recoveryMap()
+            artScope.launch{
+                recoveryMessage=runCatching{withContext(Dispatchers.IO){
+                    val output=context.contentResolver.openOutputStream(uri)?:error("Не удалось открыть файл")
+                    output.bufferedWriter().use{it.write(RigProfiles.encode(map))}
+                };"Вся карта экспортирована"}.getOrElse{it.message?:"Ошибка экспорта"}
+            }
+        }
+    }
     var artRevision by remember{mutableIntStateOf(0)}
     var artMessage by remember{mutableStateOf(if(ArtPack.installed(context))"Графический набор установлен" else "Графический набор не установлен")}
     var importing by remember{mutableStateOf(false)}
@@ -123,7 +139,10 @@ fun RuneDuelApp() {
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
       CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance,LocalRigProfile provides rigProfile){
-        Scaffold(
+        if(rigEditor)RigEditor(rigProfile,appearance,onApply={map->
+            if(RigProfiles.save(context,map)){rigProfile=map;true}else false
+        },onClose={rigEditor=false})
+        else Scaffold(
             containerColor = Night,
             bottomBar = {
                 if(destination!=Destination.DUEL) NavigationBar(containerColor = Panel) {
@@ -167,10 +186,7 @@ fun RuneDuelApp() {
                 }
             }
         }
-        if(rigEditor)RigEditor(rigProfile,appearance,onApply={map->
-            if(RigProfiles.save(context,map)){rigProfile=map;true}else false
-        },onClose={rigEditor=false})
-        if (settings) AlertDialog(
+        if (settings&&!rigEditor) AlertDialog(
             onDismissRequest = { settings = false },
             title = { Text("Настройки") },
             text = {
@@ -185,6 +201,9 @@ fun RuneDuelApp() {
                     Text("Набор хранится на телефоне. Интернет не нужен.",fontSize=11.sp,color=Muted)
                     HorizontalDivider()
                     Button(onClick={settings=false;rigEditor=true},modifier=Modifier.fillMaxWidth()){Text("Конструктор персонажей")}
+                    OutlinedButton(onClick={val map=recoveryMap();if(RigProfiles.save(context,map)){rigProfile=map;recoveryMessage="Вся карта сохранена и применена"}else recoveryMessage="Ошибка сохранения"},modifier=Modifier.fillMaxWidth()){Text("Применить черновик конструктора")}
+                    OutlinedButton(onClick={recoveryExport.launch("rune-duel-rig.json")},modifier=Modifier.fillMaxWidth()){Text("Экспорт всей карты JSON")}
+                    if(recoveryMessage.isNotBlank())Text(recoveryMessage,color=Gold,fontSize=11.sp)
                     Text("Примерочная мага",color=Gold,fontWeight=FontWeight.Bold)
                     AppearanceChoice("Посох",appearance.staff,staffOptions){id->appearance=appearance.copy(staff=id);prefs.edit().putString("staff",id).apply()}
                     AppearanceChoice("Рукав и кисть",appearance.hand,handOptions){id->appearance=appearance.copy(hand=id);prefs.edit().putString("hand",id).apply()}
