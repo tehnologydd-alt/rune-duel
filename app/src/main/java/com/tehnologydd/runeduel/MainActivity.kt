@@ -24,7 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
-import kotlinx.coroutines.launch
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.tehnologydd.runeduel.domain.*
 
 class MainActivity : ComponentActivity() {
@@ -198,128 +199,141 @@ private fun Fighter(name: String, dragon: Boolean, modifier: Modifier, fighter:C
 @Composable
 private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, onCombo:(RuneCombo)->Unit,
                        battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier: Modifier) {
-    val strokes = remember { mutableStateListOf<List<Offset>>() }
-    var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    var runeIndex by rememberSaveable { mutableStateOf(0) }
-    var freeDraw by rememberSaveable { mutableStateOf(false) }
-    var match by remember { mutableStateOf<RuneMatch?>(null) }
-    var feedback by remember { mutableStateOf("") }
-    val rune=runes[runeIndex]
-    var confirmPass by remember { mutableStateOf(false) }
-    val active=battle.outcome==BattleOutcome.ACTIVE
-    val scroll=rememberScrollState()
-    val scope=rememberCoroutineScope()
+    var drawing by rememberSaveable { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var chooseEnemy by remember { mutableStateOf(false) }
     var pendingEnemy by remember { mutableStateOf<EnemyKind?>(null) }
-    fun resetDrawing(){strokes.clear();current=emptyList();match=null;feedback=""}
-    Column(modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("АРЕНА · ХОД ${battle.turn}",color=Gold,fontWeight=FontWeight.Bold,fontSize=13.sp)
-            Spacer(Modifier.weight(1f))
-            Text(if(active)"Твой ход" else if(battle.outcome==BattleOutcome.VICTORY)"Победа" else "Поражение",
-                color=if(battle.outcome==BattleOutcome.DEFEAT)Red else Green,fontSize=12.sp)
-        }
-        BattleScene(battle, onPlaying={playing=it})
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            BattleVitals(battle.mage,false,Modifier.weight(1f))
-            BattleVitals(battle.enemy,true,Modifier.weight(1f))
-        }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(battle.enemyKind.style,Modifier.weight(1f),color=Muted,fontSize=12.sp)
-            Box {
-                TextButton(onClick={chooseEnemy=true},enabled=!playing){Text("Противник ▾")}
-                DropdownMenu(expanded=chooseEnemy,onDismissRequest={chooseEnemy=false}) {
-                    EnemyKind.entries.forEach { kind->
-                        DropdownMenuItem(text={Text(kind.title+" · "+kind.style)},onClick={chooseEnemy=false;pendingEnemy=kind})
+    var confirmPass by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    var showForecast by remember { mutableStateOf(false) }
+    val active=battle.outcome==BattleOutcome.ACTIVE
+    val enabled=active&&!playing
+    BoxWithConstraints(modifier.fillMaxWidth().padding(bottom=4.dp)) {
+        val wide=maxWidth>maxHeight
+        val scene: @Composable (Modifier)->Unit = { area ->
+            Box(area) {
+                BattleScene(battle,onPlaying={playing=it},modifier=Modifier.fillMaxSize())
+                Column(Modifier.align(Alignment.TopStart).padding(6.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("ХОД ${battle.turn}",color=Gold,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.background(Night.copy(alpha=.8f),RoundedCornerShape(6.dp)).padding(6.dp))
+                        Spacer(Modifier.weight(1f))
+                        Box {
+                            TextButton(onClick={chooseEnemy=true},enabled=!playing,contentPadding=PaddingValues(3.dp)){Text("Противник ▾",fontSize=11.sp)}
+                            DropdownMenu(expanded=chooseEnemy,onDismissRequest={chooseEnemy=false}){
+                                EnemyKind.entries.forEach{kind->DropdownMenuItem(text={Text(kind.title)},onClick={chooseEnemy=false;pendingEnemy=kind})}
+                            }
+                        }
                     }
+                    ArenaHud(battle.enemy,true,Modifier.fillMaxWidth(.62f).align(Alignment.CenterHorizontally))
+                    if(active&&!playing) {
+                        val move=battle.forecast(1).first()
+                        TextButton(onClick={showForecast=true},modifier=Modifier.align(Alignment.CenterHorizontally),contentPadding=PaddingValues(2.dp)){
+                            Text("Следом: "+move.name+"  ▾",fontSize=11.sp,color=Gold)
+                        }
+                    }
+                }
+                ArenaHud(battle.mage,false,Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.56f))
+                if(!active&&!playing) Column(Modifier.align(Alignment.Center).background(Night.copy(alpha=.92f),RoundedCornerShape(14.dp)).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(if(battle.outcome==BattleOutcome.VICTORY)"ПОБЕДА" else "ПОРАЖЕНИЕ",color=if(battle.outcome==BattleOutcome.VICTORY)Gold else Red,fontSize=24.sp,fontWeight=FontWeight.Bold)
+                    Button(onClick=onRestart){Text("Новая дуэль")}
                 }
             }
         }
-        if(!active) {
-            Frame(Modifier.fillMaxWidth()) {
-                Text(if(battle.outcome==BattleOutcome.VICTORY)"✦ ПОБЕДА" else "ПОРАЖЕНИЕ",
-                    color=if(battle.outcome==BattleOutcome.VICTORY)Gold else Red,fontSize=25.sp,fontWeight=FontWeight.Bold)
-                Text(if(battle.outcome==BattleOutcome.VICTORY)battle.enemy.name+" повержен!" else "Измени комбинации и попробуй снова.",color=Muted)
-                Button(onClick={resetDrawing();onRestart()},enabled=!playing,modifier=Modifier.fillMaxWidth()){Text("Новая дуэль")}
-            }
-            BattleLog(battle)
-            return@Column
-        }
-        Frame(Modifier.fillMaxWidth()) {
-            Text("Следующие действия противника", color = Muted, fontSize = 11.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                battle.forecast().forEachIndexed { index,move ->
-                    Column(Modifier.weight(1f).background(Color(0xFF39262D),RoundedCornerShape(8.dp)).padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(when(move.action){EnemyAction.SHIELD->"Щит +${move.damage}";EnemyAction.HEAL->"HP +${move.damage}";EnemyAction.DRAIN->"−${move.damage} HP";else->"✦ ${move.damage}"},
-                            color=when(move.action){EnemyAction.SHIELD->Blue;EnemyAction.HEAL->Green;else->Red},fontWeight=FontWeight.Bold,fontSize=12.sp)
-                        Text(move.name, fontSize = 10.sp, color = Muted,textAlign=TextAlign.Center)
-                        if(index==0)Text("СЕЙЧАС",fontSize=9.sp,color=Gold)
+        val controls: @Composable (Modifier)->Unit = { area ->
+            Column(area.padding(3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("КОМБО ${combo.runes.size}/9",color=Gold,fontSize=11.sp,fontWeight=FontWeight.Bold)
+                    Spacer(Modifier.weight(1f));Text("${combo.mana} / ${battle.mage.mana} MP",color=Blue,fontSize=11.sp)
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    repeat(9){i->
+                        val r=combo.runes.getOrNull(i)
+                        Box(Modifier.weight(1f).height(34.dp).background(Panel,RoundedCornerShape(5.dp)).border(1.dp,Border,RoundedCornerShape(5.dp)),contentAlignment=Alignment.Center){
+                            Text(r?.glyph?:"·",color=r?.spell?.tint()?:Muted,fontSize=if(r==null)12.sp else 21.sp)
+                        }
                     }
                 }
-            }
-            Text("Первый ход зафиксирован. Дальнейшие действия — прогноз, зависящий от состояния боя.",color=Muted,fontSize=10.sp)
-        }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(if(freeDraw) "✦" else rune.glyph,color=Gold,fontSize=38.sp,modifier=Modifier.padding(end=8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if(freeDraw) "Свободное начертание" else rune.name+" · "+rune.description,fontWeight=FontWeight.Bold,color=Gold,fontSize=14.sp)
-                Text(if(freeDraw) "Распознавание среди 24 рун" else "${rune.power} силы · ${rune.mana} маны"+(if(rune.kind==MagicKind.ATTACK)" · крит 8%" else ""),color=Muted,fontSize=11.sp)
-            }
-            RunePicker(runeIndex){runeIndex=it;freeDraw=false;resetDrawing()}
-        }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            FilterChip(selected=freeDraw,onClick={freeDraw=!freeDraw;resetDrawing()},label={Text("Свободный режим",fontSize=11.sp)})
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick=toggleGuide,enabled=!freeDraw) {Text(if(guide)"Скрыть образец" else "Образец",fontSize=11.sp)}
-        }
-        RuneCanvas(strokes,current,if(guide&&!freeDraw)rune else null,{current=it;match=null;feedback=""},{if(it.size>1)strokes.add(it);current=emptyList()},Modifier.fillMaxWidth().height(240.dp))
-        Text(matchText(match),color=if(match?.accepted==true)Green else Muted,fontSize=12.sp)
-        if(feedback.isNotEmpty()) Text(feedback,color=Red,fontSize=12.sp)
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick={if(strokes.isNotEmpty())strokes.removeAt(strokes.lastIndex);match=null;feedback=""},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Отменить",fontSize=11.sp)}
-            OutlinedButton(onClick={resetDrawing()},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Стереть",fontSize=11.sp)}
-            Button(onClick={match=RuneRecognizer.recognize(drawingOf(strokes),if(freeDraw)null else rune.glyph);feedback=if(match==null)"Слишком короткий рисунок" else ""},enabled=strokes.isNotEmpty()&&current.isEmpty(),modifier=Modifier.weight(1.2f),contentPadding=PaddingValues(4.dp)){Text("Проверить",fontSize=11.sp)}
-        }
-        Button(onClick={
-            val next=match?.let{combo.add(it,battle.mage.mana)}
-            if(next!=null){onCombo(next);resetDrawing()}else feedback="Недостаточно маны или все ячейки заняты"
-        },enabled=!playing&&match?.accepted==true&&combo.runes.size<9,modifier=Modifier.fillMaxWidth()){Text("Добавить руну в комбо")}
-        Frame(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("КОМБО РУН",Modifier.weight(1f),color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                Text("${combo.runes.size} / 9 · ${combo.mana} / ${battle.mage.mana} MP",color=Muted,fontSize=11.sp)
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                repeat(9) { i ->
-                    Box(Modifier.weight(1f).aspectRatio(1f).border(1.dp,Border,RoundedCornerShape(5.dp)),contentAlignment=Alignment.Center) {
-                        Text(combo.runes.getOrNull(i)?.glyph ?: (i+1).toString(),color=if(i<combo.runes.size)Gold else Muted,fontSize=if(i<combo.runes.size)20.sp else 11.sp)
-                    }
+                combo.recipe?.let{Text(it,color=Gold,fontSize=12.sp)}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    OutlinedButton(onClick={drawing=true},enabled=enabled&&combo.runes.size<9,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("ᚠ  Начертить",fontSize=13.sp)}
+                    Button(onClick={playing=true;onCast()},enabled=enabled&&combo.runes.isNotEmpty()&&combo.mana<=battle.mage.mana,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text(if(playing)"Магия…" else "Сотворить",fontSize=13.sp)}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    TextButton(onClick={onCombo(combo.removeLast())},enabled=enabled&&combo.runes.isNotEmpty(),contentPadding=PaddingValues(4.dp)){Text("Убрать",fontSize=11.sp)}
+                    TextButton(onClick={onCombo(RuneCombo())},enabled=enabled&&combo.runes.isNotEmpty(),contentPadding=PaddingValues(4.dp)){Text("Сбросить",fontSize=11.sp)}
+                    TextButton(onClick={confirmPass=true},enabled=enabled,contentPadding=PaddingValues(4.dp)){Text("Пропуск",fontSize=11.sp)}
+                    TextButton(onClick={showLog=true},contentPadding=PaddingValues(4.dp)){Text("Журнал",fontSize=11.sp)}
                 }
             }
         }
-        combo.recipe?.let {Text("Рецепт: "+it,color=Gold,fontWeight=FontWeight.Bold)}
-        if(combo.runes.isNotEmpty()) {
-            Text(combo.runes.joinToString(" · "){it.glyph+" "+it.effectivePower},color=Muted,fontSize=12.sp)
-            Text("Стоимость хода: ${combo.mana} MP · порядок рун влияет на эффект",color=Muted,fontSize=11.sp)
+        if(wide) Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            scene(Modifier.weight(1.8f).fillMaxHeight())
+            controls(Modifier.weight(1f).verticalScroll(rememberScrollState()))
+        } else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            scene(Modifier.weight(1f).fillMaxWidth())
+            controls(Modifier.fillMaxWidth())
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick={onCombo(combo.removeLast())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Убрать руну",fontSize=11.sp)}
-            OutlinedButton(onClick={onCombo(RuneCombo())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Сбросить",fontSize=11.sp)}
-            Button(onClick={playing=true;onCast();resetDrawing();scope.launch{scroll.scrollTo(0)}},enabled=!playing&&combo.runes.isNotEmpty()&&combo.mana<=battle.mage.mana,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Применить",fontSize=11.sp)}
-        }
-        OutlinedButton(onClick={confirmPass=true},enabled=!playing,modifier=Modifier.fillMaxWidth()){Text("Пропустить ход")}
-        BattleLog(battle)
-        Spacer(Modifier.height(8.dp))
     }
-    pendingEnemy?.let { kind->AlertDialog(onDismissRequest={pendingEnemy=null},title={Text("Новая дуэль")},
-        text={Text("Сразиться с противником «"+kind.title+"»? Текущий бой будет сброшен.")},
-        confirmButton={TextButton(onClick={pendingEnemy=null;resetDrawing();onEnemy(kind)}){Text("Начать")}},
-        dismissButton={TextButton(onClick={pendingEnemy=null}){Text("Отмена")}}) }
-    if(confirmPass) AlertDialog(onDismissRequest={confirmPass=false},title={Text("Пропустить ход?")},
-        text={Text("Противник выполнит свой ход. Мана восстановится после хода. Неиспользованное комбо будет очищено.")},
-        confirmButton={TextButton(onClick={confirmPass=false;playing=true;resetDrawing();onPass();scope.launch{scroll.scrollTo(0)}}){Text("Пропустить")}},
-        dismissButton={TextButton(onClick={confirmPass=false}){Text("Отмена")}})
+    if(drawing) RuneDrawingDialog(guide,toggleGuide,combo,battle.mage.mana,onCombo,{drawing=false})
+    pendingEnemy?.let{kind->AlertDialog(onDismissRequest={pendingEnemy=null},title={Text("Новая дуэль")},text={Text("Сразиться с противником «"+kind.title+"»? Текущий бой будет сброшен.")},
+        confirmButton={TextButton(onClick={pendingEnemy=null;onEnemy(kind)}){Text("Начать")}},dismissButton={TextButton(onClick={pendingEnemy=null}){Text("Отмена")}})}
+    if(confirmPass) AlertDialog(onDismissRequest={confirmPass=false},title={Text("Пропустить ход?")},text={Text("Противник выполнит ход, а комбо будет очищено.")},
+        confirmButton={TextButton(onClick={confirmPass=false;playing=true;onPass()}){Text("Пропустить")}},dismissButton={TextButton(onClick={confirmPass=false}){Text("Отмена")}})
+    if(showLog) AlertDialog(onDismissRequest={showLog=false},title={Text("Журнал боя")},text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){battle.log.asReversed().forEach{Text(it,fontSize=12.sp)}}},confirmButton={TextButton(onClick={showLog=false}){Text("Закрыть")}})
+    if(showForecast) AlertDialog(onDismissRequest={showForecast=false},title={Text("Прогноз противника")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){battle.forecast().forEachIndexed{i,move->Text((i+1).toString()+". "+move.name+" · "+move.damage+" · "+move.mana+" MP")};Text("Первый ход зафиксирован. Остальные зависят от боя.",color=Muted,fontSize=12.sp)}},confirmButton={TextButton(onClick={showForecast=false}){Text("Закрыть")}})
+}
+
+@Composable
+private fun ArenaHud(f:Combatant,enemy:Boolean,modifier:Modifier) {
+    Column(modifier.background(Night.copy(alpha=.84f),RoundedCornerShape(9.dp)).border(1.dp,Border,RoundedCornerShape(9.dp)).padding(6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(f.name,color=Gold,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+            Text("${f.hp}/${f.maxHp}",fontSize=10.sp,color=if(enemy)Red else Green)
+        }
+        LinearProgressIndicator(progress={f.hp.toFloat()/f.maxHp},modifier=Modifier.fillMaxWidth().height(5.dp),color=if(enemy)Red else Green,trackColor=Color(0xFF393141))
+        LinearProgressIndicator(progress={f.mana.toFloat()/f.maxMana.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth().height(3.dp),color=Blue,trackColor=Color(0xFF393141))
+        Text("${f.mana}/${f.maxMana} MP · Щит ${f.shield}"+(if(f.boost>0)" · +${f.boost} сила" else ""),fontSize=10.sp,color=Blue)
+    }
+}
+
+@Composable
+private fun RuneDrawingDialog(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,mana:Int,onCombo:(RuneCombo)->Unit,onClose:()->Unit) {
+    val strokes=remember{mutableStateListOf<List<Offset>>()}
+    var current by remember{mutableStateOf<List<Offset>>(emptyList())}
+    var index by rememberSaveable{mutableStateOf(0)}
+    var free by rememberSaveable{mutableStateOf(false)}
+    var match by remember{mutableStateOf<RuneMatch?>(null)}
+    var feedback by remember{mutableStateOf("")}
+    val rune=runes[index]
+    fun reset(){strokes.clear();current=emptyList();match=null;feedback=""}
+    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(color=Night,shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth(.97f).fillMaxHeight(.93f)){
+            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("Начертание",color=Gold,fontSize=20.sp,modifier=Modifier.weight(1f))
+                    TextButton(onClick=onClose){Text("Готово")}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text(if(free)"Свободная магия" else rune.glyph+" "+rune.name+" · "+rune.mana+" MP",color=Gold,modifier=Modifier.weight(1f))
+                    RunePicker(index){index=it;free=false;reset()}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    FilterChip(selected=free,onClick={free=!free;reset()},label={Text("По памяти")})
+                    Spacer(Modifier.weight(1f));TextButton(onClick=toggleGuide,enabled=!free){Text(if(guide)"Скрыть образец" else "Образец")}
+                }
+                RuneCanvas(strokes,current,if(guide&&!free)rune else null,{current=it;match=null;feedback=""},{if(it.size>1)strokes.add(it);current=emptyList()},Modifier.fillMaxWidth().weight(1f))
+                Text(matchText(match),color=if(match?.accepted==true)Green else Muted,fontSize=12.sp)
+                if(feedback.isNotEmpty())Text(feedback,color=Red,fontSize=12.sp)
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    OutlinedButton(onClick={if(strokes.isNotEmpty())strokes.removeAt(strokes.lastIndex);match=null;feedback=""},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Отменить",fontSize=11.sp)}
+                    OutlinedButton(onClick={reset()},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Стереть",fontSize=11.sp)}
+                    Button(onClick={match=RuneRecognizer.recognize(drawingOf(strokes),if(free)null else rune.glyph);if(match==null)feedback="Повтори рисунок"},enabled=strokes.isNotEmpty()&&current.isEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Проверить",fontSize=11.sp)}
+                }
+                Button(onClick={val next=match?.let{combo.add(it,mana)};if(next!=null){onCombo(next);reset();if(next.runes.size==9)onClose()}else feedback="Недостаточно маны или ячеек"},
+                    enabled=match?.accepted==true&&combo.runes.size<9,modifier=Modifier.fillMaxWidth()){Text("Добавить в комбо · ${combo.runes.size}/9")}
+            }
+        }
+    }
 }
 
 @Composable
