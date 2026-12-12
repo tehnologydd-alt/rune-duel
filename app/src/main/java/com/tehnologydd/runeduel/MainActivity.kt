@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
+import com.tehnologydd.runeduel.domain.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,15 +49,27 @@ enum class Destination(val title: String, val rune: String) {
     DUEL("Дуэль", "ᚠ"), GRIMOIRE("Гримуар", "ᛉ"), MAGE("Маг", "ᚢ"), WORLD("Мир", "ᛟ")
 }
 
-private data class Rune(val glyph: String, val name: String, val description: String, val color: Color)
-private val runes = listOf(
-    Rune("ᚠ","Феху","Огненный импульс",Red),
-    Rune("ᚢ","Уруз","Усиление атаки",Gold),
-    Rune("ᛉ","Альгиз","Магический щит",Blue),
-    Rune("ᛁ","Иса","Ледяная магия",Color(0xFF70C8DF)),
-    Rune("ᛒ","Беркана","Восстановление",Green),
-    Rune("ᚺ","Хагалаз","Ослабление врага",Color(0xFFB795E8))
-)
+private val runes = RuneCatalog.all
+private fun RuneSpell.tint()=when(kind) {
+    MagicKind.ATTACK->Red;MagicKind.DEFENSE->Blue;MagicKind.HEAL->Green
+    MagicKind.CONTROL->Color(0xFFB795E8);MagicKind.BOOST->Gold
+}
+private fun drawingOf(strokes:List<List<Offset>>):RuneDrawing=strokes.map { line->line.map { RunePoint(it.x.toDouble(),it.y.toDouble()) } }
+private fun matchText(match:RuneMatch?)=when {
+    match==null->"Начерти руну и нажми «Проверить»"
+    !match.accepted->"Руна не принята · точность "+match.accuracy+"%"
+    else->match.rune.name+" · "+match.accuracy+"% · сила "+(RuneRecognizer.multiplier(match.accuracy)*100).roundToInt()+"%"
+}
+@Composable
+private fun RunePicker(index:Int,onSelect:(Int)->Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick={expanded=true},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)) { Text("Выбрать руну ▾",fontSize=11.sp) }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            runes.forEachIndexed { i,r->DropdownMenuItem(text={Text(r.glyph+"  "+r.name+" · "+r.mana+" MP")},onClick={onSelect(i);expanded=false}) }
+        }
+    }
+}
 
 @Composable
 fun RuneDuelApp() {
@@ -68,6 +81,7 @@ fun RuneDuelApp() {
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var effects by remember { mutableStateOf(prefs.getBoolean("effects", true)) }
     val destination = Destination.valueOf(selected)
+    var combo by remember { mutableStateOf(RuneCombo()) }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
         Scaffold(
@@ -95,7 +109,7 @@ fun RuneDuelApp() {
                     TextButton(onClick = { settings = true }, contentPadding = PaddingValues(4.dp)) { Text("⚙", fontSize = 23.sp) }
                 }
                 when (destination) {
-                    Destination.DUEL -> DuelScreen(guide, { guide = !guide }, Modifier.weight(1f))
+                    Destination.DUEL -> DuelScreen(guide, { guide = !guide }, combo, {combo=it}, Modifier.weight(1f))
                     Destination.GRIMOIRE -> GrimoireScreen(Modifier.weight(1f))
                     Destination.MAGE -> MageScreen(Modifier.weight(1f))
                     Destination.WORLD -> WorldScreen(Modifier.weight(1f)) { selected = Destination.DUEL.name }
@@ -175,9 +189,15 @@ private fun Fighter(name: String, dragon: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, modifier: Modifier) {
+private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, combo:RuneCombo, onCombo:(RuneCombo)->Unit, modifier: Modifier) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var runeIndex by rememberSaveable { mutableStateOf(0) }
+    var freeDraw by rememberSaveable { mutableStateOf(false) }
+    var match by remember { mutableStateOf<RuneMatch?>(null) }
+    var feedback by remember { mutableStateOf("") }
+    val rune=runes[runeIndex]
+    fun resetDrawing(){strokes.clear();current=emptyList();match=null;feedback=""}
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Fighter("Твой маг",false,Modifier.weight(1f))
@@ -195,51 +215,67 @@ private fun DuelScreen(guide: Boolean, toggleGuide: ()->Unit, modifier: Modifier
             }
             Text("Ещё 1 действие · прогноз из макета",color=Muted,fontSize=10.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ᚠ",color=Gold,fontSize=38.sp,modifier=Modifier.padding(end=12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Феху · Огненный импульс",fontWeight=FontWeight.Bold,color=Gold,fontSize=14.sp)
-                Text("20 урона · крит 8% · 4 маны",color=Muted,fontSize=11.sp)
-            }
-            TextButton(onClick=toggleGuide,contentPadding=PaddingValues(3.dp)) { Text(if(guide) "Скрыть образец" else "Образец",fontSize=10.sp) }
-        }
-        RuneCanvas(strokes,current,guide,{current=it},{ if(it.size>1) strokes.add(it); current=emptyList() },Modifier.fillMaxWidth().height(240.dp))
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(if(strokes.isEmpty()) "Начерти ᚠ на поле" else "Штрихов: "+strokes.size,Modifier.weight(1f),color=Muted,fontSize=12.sp)
-            Text("Точность: —",color=Muted,fontSize=11.sp)
+            Text(if(freeDraw) "✦" else rune.glyph,color=Gold,fontSize=38.sp,modifier=Modifier.padding(end=8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if(freeDraw) "Свободное начертание" else rune.name+" · "+rune.description,fontWeight=FontWeight.Bold,color=Gold,fontSize=14.sp)
+                Text(if(freeDraw) "Распознавание среди 24 рун" else "${rune.power} силы · ${rune.mana} маны",color=Muted,fontSize=11.sp)
+            }
+            RunePicker(runeIndex){runeIndex=it;freeDraw=false;resetDrawing()}
         }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            FilterChip(selected=freeDraw,onClick={freeDraw=!freeDraw;resetDrawing()},label={Text("Свободный режим",fontSize=11.sp)})
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick=toggleGuide,enabled=!freeDraw) {Text(if(guide)"Скрыть образец" else "Образец",fontSize=11.sp)}
+        }
+        RuneCanvas(strokes,current,if(guide&&!freeDraw)rune else null,{current=it;match=null;feedback=""},{if(it.size>1)strokes.add(it);current=emptyList()},Modifier.fillMaxWidth().height(240.dp))
+        Text(matchText(match),color=if(match?.accepted==true)Green else Muted,fontSize=12.sp)
+        if(feedback.isNotEmpty()) Text(feedback,color=Red,fontSize=12.sp)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick={if(strokes.isNotEmpty())strokes.removeAt(strokes.lastIndex);match=null;feedback=""},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Отменить",fontSize=11.sp)}
+            OutlinedButton(onClick={resetDrawing()},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Стереть",fontSize=11.sp)}
+            Button(onClick={match=RuneRecognizer.recognize(drawingOf(strokes),if(freeDraw)null else rune.glyph);feedback=if(match==null)"Слишком короткий рисунок" else ""},enabled=strokes.isNotEmpty()&&current.isEmpty(),modifier=Modifier.weight(1.2f),contentPadding=PaddingValues(4.dp)){Text("Проверить",fontSize=11.sp)}
+        }
+        Button(onClick={
+            val next=match?.let{combo.add(it,32)}
+            if(next!=null){onCombo(next);resetDrawing()}else feedback="Недостаточно маны или все ячейки заняты"
+        },enabled=match?.accepted==true&&combo.runes.size<9,modifier=Modifier.fillMaxWidth()){Text("Добавить руну в комбо")}
         Frame(Modifier.fillMaxWidth()) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("КОМБО РУН",Modifier.weight(1f),color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                Text("0 / 9 · 0 MP",color=Muted,fontSize=11.sp)
+                Text("${combo.runes.size} / 9 · ${combo.mana} / 32 MP",color=Muted,fontSize=11.sp)
             }
             Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                 repeat(9) { i ->
                     Box(Modifier.weight(1f).aspectRatio(1f).border(1.dp,Border,RoundedCornerShape(5.dp)),contentAlignment=Alignment.Center) {
-                        Text((i+1).toString(),color=Muted,fontSize=11.sp)
+                        Text(combo.runes.getOrNull(i)?.glyph ?: (i+1).toString(),color=if(i<combo.runes.size)Gold else Muted,fontSize=if(i<combo.runes.size)20.sp else 11.sp)
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick={if(strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)},enabled=strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) { Text("Отменить",fontSize=12.sp) }
-            OutlinedButton(onClick={strokes.clear();current=emptyList()},enabled=strokes.isNotEmpty()||current.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) { Text("Стереть",fontSize=12.sp) }
-            Button(onClick={},enabled=false,modifier=Modifier.weight(1.4f),contentPadding=PaddingValues(4.dp)) { Text("Применить",fontSize=12.sp) }
+        combo.recipe?.let {Text("Рецепт: "+it,color=Gold,fontWeight=FontWeight.Bold)}
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick={onCombo(combo.removeLast())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Убрать руну",fontSize=11.sp)}
+            OutlinedButton(onClick={onCombo(RuneCombo())},enabled=combo.runes.isNotEmpty(),modifier=Modifier.weight(1f)){Text("Сбросить",fontSize=11.sp)}
+            Button(onClick={},enabled=false,modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Применить",fontSize=11.sp)}
         }
-        Text("Режим интерфейса: рисунок работает; распознавание и бой подключаются на этапах 3–4.",color=Muted,fontSize=11.sp)
+        Text("Распознавание и комбо работают в коде. Исполнение заклинаний — этап 4.",color=Muted,fontSize=11.sp)
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun RuneCanvas(strokes: List<List<Offset>>, current: List<Offset>, guide: Boolean,
+private fun RuneCanvas(strokes: List<List<Offset>>, current: List<Offset>, guide: RuneSpell?,
                        update: (List<Offset>)->Unit, finish: (List<Offset>)->Unit, modifier: Modifier) {
     val onUpdate by rememberUpdatedState(update)
     val onFinish by rememberUpdatedState(finish)
     Canvas(modifier.background(Night,RoundedCornerShape(14.dp)).border(1.dp,Border,RoundedCornerShape(14.dp))
         .pointerInput(Unit) {
             var points = emptyList<Offset>()
-            fun normalized(p: Offset) = Offset((p.x/size.width).coerceIn(0f,1f),(p.y/size.height).coerceIn(0f,1f))
+            fun normalized(p:Offset):Offset {
+                val side=min(size.width,size.height).toFloat().coerceAtLeast(1f)
+                return Offset((p.x-size.width/2f)/side,(p.y-size.height/2f)/side)
+            }
             detectDragGestures(
                 onDragStart = { points=listOf(normalized(it));onUpdate(points) },
                 onDragEnd = { onFinish(points);points=emptyList() },
@@ -260,16 +296,16 @@ private fun RuneCanvas(strokes: List<List<Offset>>, current: List<Offset>, guide
             val b=Offset(center.x+(cos(angle)*r).toFloat(),center.y+(sin(angle)*r).toFloat())
             drawLine(Gold.copy(alpha=.4f),a,b,1.dp.toPx())
         }
-        if(guide) {
-            val x=center.x-r*.23f; val top=center.y-r*.55f; val bottom=center.y+r*.59f
-            val hint=Gold.copy(alpha=.34f)
-            drawLine(hint,Offset(x,top),Offset(x,bottom),3.dp.toPx(),cap=StrokeCap.Round)
-            drawLine(hint,Offset(x,top+r*.38f),Offset(x+r*.55f,top),3.dp.toPx(),cap=StrokeCap.Round)
-            drawLine(hint,Offset(x,top+r*.77f),Offset(x+r*.55f,top+r*.39f),3.dp.toPx(),cap=StrokeCap.Round)
+        if(guide!=null) {
+            val all=guide.drawing.flatten()
+            val minX=all.minOf{it.x};val maxX=all.maxOf{it.x};val minY=all.minOf{it.y};val maxY=all.maxOf{it.y}
+            val factor=(r*1.2f/max(maxX-minX,maxY-minY)).toFloat()
+            fun position(p:RunePoint)=Offset(center.x+(p.x-(minX+maxX)/2).toFloat()*factor,center.y+(p.y-(minY+maxY)/2).toFloat()*factor)
+            guide.drawing.forEach { line->line.zipWithNext().forEach{(a,b)->drawLine(Gold.copy(alpha=.34f),position(a),position(b),3.dp.toPx(),cap=StrokeCap.Round)} }
         }
         (strokes+listOf(current)).forEach { points ->
             points.zipWithNext().forEach { (a,b) ->
-                val start=Offset(a.x*size.width,a.y*size.height);val end=Offset(b.x*size.width,b.y*size.height)
+                val side=min(size.width,size.height);val start=center+a*side;val end=center+b*side
                 drawLine(Gold.copy(alpha=.18f),start,end,13.dp.toPx(),cap=StrokeCap.Round)
                 drawLine(Gold,start,end,4.dp.toPx(),cap=StrokeCap.Round)
             }
@@ -283,28 +319,35 @@ private fun GrimoireScreen(modifier: Modifier) {
     val rune=runes[selected]
     val strokes=remember { mutableStateListOf<List<Offset>>() }
     var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var result by remember { mutableStateOf<RuneMatch?>(null) }
+    var showGuide by rememberSaveable { mutableStateOf(true) }
     Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        SectionTitle("Гримуар","Знакомство с рунами · 6 из будущих 24")
+        SectionTitle("Гримуар","24 руны · выбери символ для тренировки")
+        RunePicker(selected){selected=it;strokes.clear();current=emptyList();result=null}
+        Frame(Modifier.fillMaxWidth()) {
+            Text("Тренировка: "+rune.glyph+" "+rune.name,color=Gold,fontSize=18.sp)
+            FilterChip(selected=showGuide,onClick={showGuide=!showGuide},label={Text("Образец")})
+            RuneCanvas(strokes,current,if(showGuide)rune else null,{current=it;result=null},{if(it.size>1)strokes.add(it);current=emptyList()},Modifier.fillMaxWidth().height(220.dp))
+            Text(matchText(result),color=if(result?.accepted==true)Green else Muted,fontSize=12.sp)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={strokes.clear();current=emptyList();result=null},enabled=strokes.isNotEmpty()){Text("Очистить")}
+                Button(onClick={result=RuneRecognizer.recognize(drawingOf(strokes),rune.glyph)},enabled=strokes.isNotEmpty()&&current.isEmpty()){Text("Проверить")}
+            }
+        }
         runes.chunked(2).forEachIndexed { row, items ->
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items.forEachIndexed { col,item ->
                     val index=row*2+col
-                    Frame(Modifier.weight(1f).clickable { selected=index;strokes.clear();current=emptyList() }) {
-                        Text(item.glyph,color=item.color,fontSize=36.sp)
+                    Frame(Modifier.weight(1f).clickable { selected=index;strokes.clear();current=emptyList();result=null }) {
+                        Text(item.glyph,color=item.tint(),fontSize=36.sp)
                         Text(item.name,color=if(selected==index) Gold else Color.White,fontWeight=FontWeight.Bold)
-                        Text(item.description,color=Muted,fontSize=11.sp)
+                        Text(item.description+" · "+item.mana+" MP",color=Muted,fontSize=11.sp)
                     }
                 }
             }
         }
-        Frame(Modifier.fillMaxWidth()) {
-            Text("Тренировка: "+rune.glyph+" "+rune.name,color=Gold,fontSize=18.sp)
-            RuneCanvas(strokes,current,selected==0,{current=it},{if(it.size>1)strokes.add(it);current=emptyList()},Modifier.fillMaxWidth().height(220.dp))
-            OutlinedButton(onClick={strokes.clear();current=emptyList()},enabled=strokes.isNotEmpty()) { Text("Очистить") }
-            Text("Распознавание будет подключено на следующем этапе.",color=Muted,fontSize=11.sp)
-        }
         SectionTitle("Рецепты","Предварительный каталог")
-        listOf("ᚠ + ᚢ" to "Огненный взрыв","ᛉ + ᛁ" to "Ледяной барьер","ᚠ + ᚢ + ᚺ" to "Пламя хаоса").forEach { (glyph,name) ->
+        listOf("ᚠ + ᚢ" to "Огненный взрыв","ᛉ + ᛁ" to "Ледяной барьер","ᚠ + ᚢ + ᚺ" to "Пламя хаоса","ᛒ + ᛉ + ᚹ" to "Благословение").forEach { (glyph,name) ->
             Frame(Modifier.fillMaxWidth()) { Text(glyph,color=Gold,fontSize=25.sp);Text(name) }
         }
     }
