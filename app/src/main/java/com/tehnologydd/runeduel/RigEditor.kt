@@ -92,14 +92,15 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     }
     val handles=remember{mutableMapOf<String,RigHandle>()}
     val virtualW=360f;val virtualH=600f
-    val rigHeight=ArenaPerspective.rigHeight(virtualW,virtualH)
+    val kind=if(actor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN
+    val rigHeight=ArenaPerspective.enemyHeight(virtualW,virtualH,kind)
     val currentActor by rememberUpdatedState(actor)
     val currentSelected by rememberUpdatedState(selected)
     val updateDrag by rememberUpdatedState<(Offset)->Unit>({delta->
         val key=currentSelected
         val h=handles[key]
         if(h!=null){
-            val factor=if(currentActor==EditorActor.MAGE)virtualW/300f else rigHeight/300f
+            val factor=if(currentActor==EditorActor.MAGE)virtualW/300f else ArenaPerspective.enemyHeight(virtualW,virtualH,if(currentActor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN)/300f
             val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor
             val old=draft[key]?:RigAdjustment()
             draft=draft+(key to old.copy(dx=old.dx+d.x,dy=old.dy+d.y).bounded())
@@ -111,7 +112,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
             while(true)withFrameNanos{phase=((it-start)%1_800_000_000L)/1_800_000_000f}
         }
     }
-    val pose=RigMotion.pose(0f,if(motion==PreviewMotion.IDLE)0f else phase,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,false,motion==PreviewMotion.GUARD)
+    val basePose=RigMotion.pose(0f,if(motion==PreviewMotion.IDLE)0f else phase,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,false,motion==PreviewMotion.GUARD)
+    val pose=if(motion==PreviewMotion.GUARD)basePose.copy(guard=defenseLift(phase)) else basePose
     BackHandler(onBack=onClose)
     Scaffold(containerColor=Night,contentWindowInsets=WindowInsets.safeDrawing,topBar={
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -158,9 +160,15 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         for(i in 1..9)drawLine(Color.White.copy(alpha=.10f),Offset(0f,virtualH*i/10),Offset(virtualW,virtualH*i/10),1f)
                         val cal=RigCalibration(draft){handles[it.key]=it}
                         val anchor=when(actor){
-                            EditorActor.MAGE->drawMageRig(images,virtualW,virtualH,pose,selectedStaff,selectedHand,cal)
-                            EditorActor.GUARDIAN->drawEnemyRig(EnemyKind.GUARDIAN,images,ArenaPerspective.feet(virtualW,virtualH),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
-                            EditorActor.WITCH->drawEnemyRig(EnemyKind.WITCH,images,ArenaPerspective.feet(virtualW,virtualH),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
+                            EditorActor.MAGE->drawMageRig(images,virtualW,virtualH,pose,selectedStaff,selectedHand,cal){hand->
+                                if(motion==PreviewMotion.GUARD)drawFrontWard(heroFrontWard(virtualW,virtualH,hand),Color(0xFF64E5FF),frontalOpacity(phase),phase*2f)
+                            }
+                            EditorActor.GUARDIAN->drawEnemyRig(EnemyKind.GUARDIAN,images,ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
+                            EditorActor.WITCH->drawEnemyRig(EnemyKind.WITCH,images,ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,pose,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,cal)
+                        }
+                        if(actor!=EditorActor.MAGE&&motion==PreviewMotion.GUARD&&anchor!=null){
+                            val tint=if(actor==EditorActor.WITCH)Color(0xFFA7C4FF) else Color(0xFFB6E8DC)
+                            drawFrontWard(enemyFrontWard(ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,anchor.ward,virtualW),tint,frontalOpacity(phase),phase*2f)
                         }
                         handles.values.forEach{h->
                             val color=if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
