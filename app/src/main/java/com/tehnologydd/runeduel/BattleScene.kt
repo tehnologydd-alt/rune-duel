@@ -136,12 +136,15 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val mageBarrier=if(mageBlocking)frontalOpacity(p) else 0f
             val heroTint=Color(0xFF64E5FF)
             val fallbackHand=if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else Offset(w*.35f,h*.73f)
-            var heroFront=heroFrontWard(w,h,fallbackHand)
-            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,calibration){raisedHand->
-                heroFront=heroFrontWard(w,h,raisedHand)
-                drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
-            }
-            if(mageRig==null)drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
+            // Match the approved crest to the dragon's neck using its fitted sprite height.
+            // The wall stays fixed in arena space; hands and staff remain in front of it.
+            val neckY=if(isDragonEnemy&&dragonArt!=null){
+                val fittedHeight=dragonArt.height*min(dragonBounds.width/dragonArt.width,dragonBounds.height/dragonArt.height)
+                ep.y-fittedHeight*.60f
+            }else h*.40f
+            val heroFront=heroFrontWard(w,h,fallbackHand,neckY)
+            drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
+            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,calibration)
             val mageWard=heroFront.contact
             if(mageRig==null&&firstPerson&&hand!=null&&staff!=null){
                 val staffH=min(h*.66f,w*.32f*staff.height/staff.width)
@@ -257,7 +260,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                     val id=when(e.kind){EffectKind.HEAL->"mage/fx_healing";EffectKind.SHIELD->"mage/fx_shield_ice";else->"mage/fx_circle_violet"}
                     if(e.kind!=EffectKind.SHIELD)magicArt[id]?.let{drawMagicSprite(it,center,(65+q*37)*scale,q*.92f,if(e.kind==EffectKind.BOOST)p*45 else 0f)}
                     if(e.kind!=EffectKind.SHIELD)ward(center,(28+20*q)*scale,color,.60f*q+.08f)
-                    repeat(14){i->val a=i*PI/7+p*3;val r=32*scale;val point=center+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()-p*34*scale);drawCircle(color.copy(alpha=q),2.4f*scale,point)}
+                    if(e.kind!=EffectKind.SHIELD)repeat(14){i->val a=i*PI/7+p*3;val r=32*scale;val point=center+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()-p*34*scale);drawCircle(color.copy(alpha=q),2.4f*scale,point)}
                 }
             }
         }
