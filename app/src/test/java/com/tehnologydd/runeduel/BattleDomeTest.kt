@@ -81,6 +81,16 @@ class BattleDomeTest {
         assertEquals(1f,frontalGrowth(.40f),.001f)
         assertEquals(1f,frontalGrowth(.59f),.001f)
     }
+    @Test fun energyCurtainDissolvesAtItsSidesAndTop(){
+        assertEquals(0f,curtainSideFade(-1f),.001f)
+        assertEquals(0f,curtainSideFade(1f),.001f)
+        assertEquals(1f,curtainSideFade(0f),.001f)
+        assertEquals(curtainSideFade(-.85f),curtainSideFade(.85f),.001f)
+        assertTrue(curtainSideFade(.95f)<curtainSideFade(.8f))
+        assertEquals(1f,curtainTopFade(0f),.001f)
+        assertEquals(0f,curtainTopFade(1f),.001f)
+        assertTrue(curtainTopFade(.9f)<curtainTopFade(.7f))
+    }
     @Test fun transientBarrierDoesNotRemainVisible(){
         assertEquals(0f,barrierEnvelope(0f),.0001f)
         assertEquals(1f,barrierEnvelope(.59f),.0001f)
