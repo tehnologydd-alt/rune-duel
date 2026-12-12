@@ -1,5 +1,10 @@
 package com.tehnologydd.runeduel
 
+import android.graphics.BitmapFactory
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
@@ -35,6 +40,10 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     var effect by remember { mutableStateOf<BattleEffect?>(null) }
     val phase=remember { Animatable(0f) }
     val report by rememberUpdatedState(onPlaying)
+    val context=LocalContext.current
+    val backdrop=remember(context){loadArt(context,"art/arena.webp")}
+    val hands=remember(context){loadArt(context,"art/mage_foreground.png")}
+    val enemySprite=remember(context,battle.enemyKind){loadArt(context,"art/"+battle.enemyKind.name.lowercase()+".png")}
     LaunchedEffect(battle) {
         report(battle.effects.isNotEmpty())
         try {
@@ -50,16 +59,23 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val w=size.width;val h=size.height
             val p=phase.value;val e=effect
             val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
-            perspectiveFloor(w,h)
+            if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
             val mageScale=unit*2.1f;val enemyScale=unit*1.2f
             val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
             val ep=Offset(w*.63f,h*.57f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
-            withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
+            if(enemySprite!=null){
+                val sh=min(h*.32f,w*.44f*enemySprite.height/enemySprite.width)
+                val sw=sh*enemySprite.width/enemySprite.height
+                drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
+            }else withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
             if(battle.enemy.shield>0)ward(ep-Offset(0f,49*enemyScale),49*enemyScale,Color(0xFF72AFFF),.45f)
-            withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
+            if(hands!=null){
+                val hh=min(h*.60f,w*hands.height/hands.width)
+                drawArt(hands,Offset(0f,h-hh),Size(w,hh),if(battle.mage.hp==0).4f else 1f)
+            }else withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             if(battle.mage.shield>0)ward(mp-Offset(0f,59*mageScale),51*mageScale,Color(0xFF72AFFF),.40f)
-            val mageHand=mp+Offset(45*mageScale,-84*mageScale)
+            val mageHand=if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
             val enemyCore=ep-Offset(0f,60*enemyScale)
             if(e!=null) {
                 val from=if(e.fromEnemy)enemyCore else mageHand
@@ -244,4 +260,20 @@ private fun DrawScope.frontEnemy(kind:EnemyKind,dead:Boolean) {
     poly(Color(0xFFBD6447),-14f,-79f,14f,-79f,18f,-69f,0f,-65f,-18f,-69f,outline=edge)
     drawLine(Color(0xFF381C25),Offset(-13f,-70f),Offset(13f,-70f),2f)
     if(dead)drawPath(body,Color.Black.copy(alpha=.5f))
+}
+
+
+/** Artwork layers are optional until final assets are imported; combat coordinates remain independent. */
+private fun loadArt(context:Context,path:String):ImageBitmap? =
+    runCatching{context.assets.open(path).use{BitmapFactory.decodeStream(it)?.asImageBitmap()}}.getOrNull()
+
+private fun DrawScope.drawArt(bitmap:ImageBitmap,position:Offset,extent:Size,alpha:Float=1f){
+    drawImage(bitmap,dstOffset=IntOffset(position.x.roundToInt(),position.y.roundToInt()),
+        dstSize=IntSize(extent.width.roundToInt().coerceAtLeast(1),extent.height.roundToInt().coerceAtLeast(1)),
+        alpha=alpha,filterQuality=FilterQuality.Medium)
+}
+private fun DrawScope.drawBackdrop(bitmap:ImageBitmap){
+    val scale=max(size.width/bitmap.width,size.height/bitmap.height)
+    val width=bitmap.width*scale;val height=bitmap.height*scale
+    drawArt(bitmap,Offset((size.width-width)/2,(size.height-height)/2),Size(width,height))
 }
