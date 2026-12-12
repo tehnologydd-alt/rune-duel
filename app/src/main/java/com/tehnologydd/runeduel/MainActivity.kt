@@ -6,6 +6,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -257,7 +259,7 @@ private fun Fighter(name: String, dragon: Boolean, modifier: Modifier, fighter:C
     }
 }
 
-private enum class RuneCategory(val title:String,val symbol:String,val tint:Color) {
+internal enum class RuneCategory(val title:String,val symbol:String,val tint:Color) {
     ATTACK("Атака","✦",Color(0xFFFF488B)),
     DEFENSE("Защита","⛨",Color(0xFF59D9FF)),
     SUPPORT("Поддержка","✚",Color(0xFF83E99E)),
@@ -315,6 +317,7 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
         scope.launch{
             if(wasOpen)delay(310)
             reset()
+            playing=true
             if(pass)onPass() else onCast()
             pendingCast=false
         }
@@ -326,7 +329,7 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Box(Modifier.weight(1f).fillMaxWidth()){
                 BattleScene(battle,onPlaying={playing=it},modifier=Modifier.fillMaxSize())
-                if(!sheetOpen||wide) Row(Modifier.align(Alignment.TopCenter).padding(4.dp).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                if(!sheetOpen||(!focus&&!wide)) Row(Modifier.align(Alignment.TopCenter).padding(4.dp).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     ArenaHud(battle.mage,false,Modifier.weight(1f));ArenaHud(battle.enemy,true,Modifier.weight(1f))
                 }
                 if(!busy&&!sheetOpen) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Night.copy(alpha=.76f)).padding(horizontal=3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -361,8 +364,8 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                 }
             }
             AnimatedVisibility(visible=active&&!busy&&sheetOpen,
-                enter=expandVertically(tween(280),expandFrom=Alignment.Bottom)+fadeIn(tween(220)),
-                exit=shrinkVertically(tween(280),shrinkTowards=Alignment.Bottom)+fadeOut(tween(180))){
+                enter=expandVertically(tween(280),expandFrom=Alignment.Bottom)+slideInVertically(tween(280),initialOffsetY={it/2})+fadeIn(tween(220)),
+                exit=shrinkVertically(tween(280),shrinkTowards=Alignment.Bottom)+slideOutVertically(tween(280),targetOffsetY={it/2})+fadeOut(tween(180))){
                 val shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp,bottomStart=12.dp,bottomEnd=12.dp)
                 Column(Modifier.fillMaxWidth().height(panelHeight).background(Brush.verticalGradient(listOf(Color(0xFF28183D),Night,Panel)),shape)
                     .border(1.dp,Gold.copy(alpha=.8f),shape).padding(7.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
