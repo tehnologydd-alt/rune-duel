@@ -49,9 +49,9 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     val prefix=actor.name.lowercase()+"/"
     val parts=when(actor){
-        EditorActor.MAGE->listOf(selectedStaff,grip,selectedHand)
-        EditorActor.GUARDIAN->listOf("head_idle","torso_front","arm_01","arm_03","leg_front_left","leg_front_right","hammer","shield")
-        EditorActor.WITCH->listOf("head_idle","hood_01","torso_02","robe_01","cloak_01","arm_01","arm_02","staff_ice")
+        EditorActor.MAGE->listOf(selectedStaff,grip,selectedHand,grip+"_fingers")
+        EditorActor.GUARDIAN->listOf("head_idle","torso_front","arm_01","arm_03","leg_front_left","leg_front_right","hammer","shield","arm_01_fingers")
+        EditorActor.WITCH->listOf("head_idle","hood_01","torso_02","robe_01","cloak_01","arm_01","arm_02","staff_ice","arm_01_fingers")
     }
     val keys=parts.map{prefix+it}
     LaunchedEffect(keys){if(selected !in keys)selected=keys.first()}
@@ -80,7 +80,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     }
     val images=remember(context,revision,actor){
         val ids=when(actor){EditorActor.MAGE->RigCatalog.mage;EditorActor.GUARDIAN->RigCatalog.guardian;EditorActor.WITCH->RigCatalog.witch}
-        ids.mapNotNull{id->loadArt(context,"art/sprites/"+actor.name.lowercase()+"/$id.png")?.let{id to if(actor==EditorActor.MAGE&&id.startsWith("grip_hand_"))cleanGripShaft(it,id) else it}}.toMap()
+        prepareGripLayers(actor.name.lowercase(),ids.mapNotNull{id->loadArt(context,"art/sprites/"+actor.name.lowercase()+"/$id.png")?.let{id to it}}.toMap())
     }
     val backdrop=remember(context,revision){loadArt(context,"art/arena.webp")}
     val ready=when(actor){
@@ -110,9 +110,10 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         }
     }
     val pose=RigMotion.pose(0f,if(motion==PreviewMotion.IDLE)0f else phase,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,false,motion==PreviewMotion.GUARD)
-    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(color=Night,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth(.99f).fillMaxHeight(.98f)){
-            Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(color=Night,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxSize().safeDrawingPadding()){
+            Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+              Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Конструктор персонажей",color=Gold,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                     TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Увеличить",fontSize=11.sp)}
@@ -123,7 +124,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 }
                 if(fullPreview)EditorChoice("Деталь",selected,keys){selected=it}
                 if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
-                Canvas(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF151322),RoundedCornerShape(8.dp))
+                Canvas(Modifier.fillMaxWidth().height(if(fullPreview)480.dp else 280.dp).background(Color(0xFF151322),RoundedCornerShape(8.dp))
                     .border(1.dp,Gold.copy(alpha=.65f),RoundedCornerShape(8.dp))
                     .pointerInput(Unit){
                         detectDragGestures{change,amount->
@@ -170,7 +171,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     Slider(value=phase,onValueChange={playing=false;phase=it},modifier=Modifier.weight(1f))
                     Text("${(phase*100).roundToInt()}%",fontSize=11.sp)
                 }
-                if(!fullPreview)Column(Modifier.fillMaxWidth().heightIn(max=220.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                if(!fullPreview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     if(actor==EditorActor.MAGE){
                         EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it}
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
@@ -192,18 +193,20 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     EditSlider("Точка хвата / эффекта Y",a.socketY,-1f..1f){set(a.copy(socketY=it))}
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Checkbox(checked=a.flip,onCheckedChange={set(a.copy(flip=it))});Text("Отразить",fontSize=12.sp,modifier=Modifier.weight(1f))
-                        Checkbox(checked=a.front,onCheckedChange={set(a.copy(front=it))});Text("Оружие поверх кисти",fontSize=11.sp)
+                        if(!selected.endsWith("_fingers")){Checkbox(checked=a.front,onCheckedChange={set(a.copy(front=it))});Text("Оружие поверх ладони",fontSize=11.sp)}
                     }
                     Row{
                         TextButton(onClick={draft=draft-selected}){Text("Сброс детали",fontSize=11.sp)}
                         TextButton(onClick={confirmReset=true}){Text("Сброс всего",fontSize=11.sp)}
                     }
                 }
+              }
+                HorizontalDivider(color=Gold.copy(alpha=.4f))
                 Text(message,fontSize=11.sp,color=Gold,maxLines=2)
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     OutlinedButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
                     OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Экспорт JSON",fontSize=11.sp)}
-                    Button(onClick={if(onApply(draft))onClose() else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Применить",fontSize=11.sp)}
+                    Button(onClick={if(onApply(draft))message="Сохранено и применено в игре" else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Сохранить",fontSize=11.sp)}
                 }
             }
         }
@@ -212,6 +215,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
 }
 
 private fun partLabel(id:String):String=when(id.substringAfterLast('/')){
+    "grip_hand_basic_fingers","grip_hand_gold_fingers","arm_01_fingers"->"Пальцы поверх рукояти"
     "head_idle"->"Голова";"torso_front","torso_02"->"Корпус";"arm_01"->"Рука с оружием";"arm_02","arm_03"->"Защитная рука"
     "leg_front_left"->"Левая нога";"leg_front_right"->"Правая нога";"shield"->"Щит";"hammer"->"Молот";"hood_01"->"Капюшон";"robe_01"->"Юбка";"cloak_01"->"Плащ"
     "staff_ice"->"Ледяной посох";"staff_fire"->"Огненный посох";"staff_amethyst"->"Аметистовый посох";"staff_nature"->"Природный посох";"staff_skull"->"Посох черепа"
