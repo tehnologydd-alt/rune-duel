@@ -128,14 +128,28 @@ fun RuneDuelApp() {
         }}
     }
     val prefs = remember(context) { context.getSharedPreferences("rune_settings", 0) }
-    var appearance by remember { mutableStateOf(MageAppearance(
-        prefs.getString("staff","staff_ice")?.takeIf{v->staffOptions.any{it.first==v}}?:"staff_ice",
-        prefs.getString("hand","cast_hand_basic")?.takeIf{v->handOptions.any{it.first==v}}?:"cast_hand_basic")) }
+    var progress by remember(context){mutableStateOf(ProgressStore.load(context))}
+    val appearance=MageAppearance(progress.staff,progress.gloves)
+    var progressMessage by remember{mutableStateOf("")}
+    fun persist(next:MageProgress):Boolean {
+        if(!ProgressStore.save(context,next)){progressMessage="Не удалось сохранить развитие";return false}
+        progress=next;return true
+    }
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var effects by remember { mutableStateOf(prefs.getBoolean("effects", true)) }
     val destination = Destination.valueOf(selected)
     var combo by remember { mutableStateOf(RuneCombo()) }
-    var battle by remember { mutableStateOf(BattleState()) }
+    var battle by remember { mutableStateOf(progress.newDuel(EnemyKind.DRAGON)) }
+    var battleAppearance by remember{mutableStateOf(appearance)}
+    fun startDuel(kind:EnemyKind){battleAppearance=appearance;battle=progress.newDuel(kind);combo=RuneCombo()}
+    fun finishTurn(next:BattleState?){
+        if(next==null||battle.outcome!=BattleOutcome.ACTIVE)return
+        if(next.outcome!=BattleOutcome.ACTIVE){
+            val updated=progress.settle(next.enemyKind,next.outcome)
+            if(!persist(updated))return
+        }
+        battle=next;combo=RuneCombo()
+    }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
       CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance,LocalRigProfile provides rigProfile){
@@ -174,14 +188,18 @@ fun RuneDuelApp() {
                     TextButton(onClick = { settings = true }, modifier=Modifier.height(40.dp),contentPadding = PaddingValues(4.dp)) { Text("⚙", fontSize = 23.sp) }
                 }
                 when (destination) {
-                    Destination.DUEL -> DuelScreen(guide, { guide = !guide }, combo, {combo=it}, battle,
-                        onCast={CombatEngine.cast(battle,combo)?.let{battle=it;combo=RuneCombo()}},
-                        onPass={CombatEngine.pass(battle)?.let{battle=it;combo=RuneCombo()}},
-                        onRestart={battle=BattleState.newDuel(battle.enemyKind);combo=RuneCombo()},
-                        onEnemy={battle=BattleState.newDuel(it);combo=RuneCombo()},
-                        modifier=Modifier.weight(1f))
-                    Destination.GRIMOIRE -> GrimoireScreen(Modifier.weight(1f))
-                    Destination.MAGE -> MageScreen(Modifier.weight(1f))
+                    Destination.DUEL -> CompositionLocalProvider(LocalMageAppearance provides battleAppearance){
+                        DuelScreen(guide, { guide = !guide }, combo, {combo=it}, battle,
+                            onCast={finishTurn(CombatEngine.cast(battle,combo))},
+                            onPass={finishTurn(CombatEngine.pass(battle))},
+                            onRestart={startDuel(battle.enemyKind)},
+                            onEnemy={startDuel(it)},
+                            modifier=Modifier.weight(1f),progress=progress)
+                    }
+                    Destination.GRIMOIRE -> GrimoireScreen(Modifier.weight(1f),progress)
+                    Destination.MAGE -> ProgressScreen(progress,progressMessage,onBuy={id->
+                        progress.buy(id)?.let{if(persist(it))progressMessage="Предмет куплен"}
+                    },onEquip={id->progress.equip(id)?.let{if(persist(it))progressMessage="Экипировано · со следующей дуэли"}},modifier=Modifier.weight(1f))
                     Destination.WORLD -> WorldScreen(Modifier.weight(1f)) { selected = Destination.DUEL.name }
                 }
             }
@@ -204,10 +222,7 @@ fun RuneDuelApp() {
                     OutlinedButton(onClick={val map=recoveryMap();if(RigProfiles.save(context,map)){rigProfile=map;recoveryMessage="Вся карта сохранена и применена"}else recoveryMessage="Ошибка сохранения"},modifier=Modifier.fillMaxWidth()){Text("Применить черновик конструктора")}
                     OutlinedButton(onClick={recoveryExport.launch("rune-duel-rig.json")},modifier=Modifier.fillMaxWidth()){Text("Экспорт всей карты JSON")}
                     if(recoveryMessage.isNotBlank())Text(recoveryMessage,color=Gold,fontSize=11.sp)
-                    Text("Примерочная мага",color=Gold,fontWeight=FontWeight.Bold)
-                    AppearanceChoice("Посох",appearance.staff,staffOptions){id->appearance=appearance.copy(staff=id);prefs.edit().putString("staff",id).apply()}
-                    AppearanceChoice("Рукав и кисть",appearance.hand,handOptions){id->appearance=appearance.copy(hand=id);prefs.edit().putString("hand",id).apply()}
-                    Text("Визуальные варианты для тестирования. Бонусы и магазин — следующий этап.",fontSize=11.sp,color=Muted)
+                    Text("Экипировка приобретается и меняется на странице «Маг». Конструктор по-прежнему позволяет калибровать все спрайты.",fontSize=11.sp,color=Muted)
                     Text("Звук будет подключён на этапе полировки. Настройки звука сохраняются.", color = Muted, fontSize = 12.sp)
                 }
             },
@@ -301,7 +316,7 @@ internal enum class RuneCategory(val title:String,val symbol:String,val tint:Col
 
 @Composable
 private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onCombo:(RuneCombo)->Unit,
-                       battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier:Modifier) {
+                       battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier:Modifier,progress:MageProgress) {
     val strokes=remember{mutableStateListOf<List<Offset>>()}
     var current by remember{mutableStateOf<List<Offset>>(emptyList())}
     var categoryName by rememberSaveable{mutableStateOf(RuneCategory.ATTACK.name)}
@@ -324,14 +339,16 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
     val category=RuneCategory.valueOf(categoryName)
     val rune=runes[index]
     val visibleRunes=runes.withIndex().filter{category.accepts(it.value)}
+    fun unlocked(r:RuneSpell)=battle.allowedRunes?.contains(r.glyph)!=false
     fun reset(){strokes.clear();current=emptyList();feedback=""}
     fun selectRune(i:Int){if(index!=i||free){index=i;free=false;reset()}}
     fun selectCategory(c:RuneCategory){
-        if(c!=category){categoryName=c.name;index=runes.indexOfFirst{c.accepts(it)};free=false;reset()}
+        if(c!=category){categoryName=c.name;index=runes.indexOfFirst{c.accepts(it)&&unlocked(it)}.coerceAtLeast(0);free=false;reset()}
     }
     fun charge(){
         val match=RuneRecognizer.recognize(drawingOf(strokes),if(free)null else rune.glyph)
         if(match==null||!match.accepted){feedback=if(match==null)"Повтори начертание" else "Точность ${match.accuracy}% · повтори";return}
+        if(!unlocked(match.rune)){feedback="Руна откроется на уровне ${Progression.requiredLevel(match.rune.glyph)}";return}
         val next=combo.add(match,battle.mage.mana)
         if(next==null){feedback="Недостаточно маны или мест";return}
         onCombo(next);reset();feedback="${match.rune.name} · точность ${match.accuracy}%"
@@ -373,6 +390,9 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                 if(busy) Text("СОТВОРЕНИЕ МАГИИ",color=Gold,fontSize=12.sp,modifier=Modifier.align(Alignment.BottomCenter).background(Night.copy(alpha=.8f),RoundedCornerShape(8.dp)).padding(8.dp))
                 if(!active&&!busy) Column(Modifier.align(Alignment.Center).background(Night.copy(alpha=.94f),RoundedCornerShape(14.dp)).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text(if(battle.outcome==BattleOutcome.VICTORY)"ПОБЕДА" else "ПОРАЖЕНИЕ",color=if(battle.outcome==BattleOutcome.VICTORY)Gold else Red,fontSize=25.sp,fontWeight=FontWeight.Bold)
+                    val reward=Progression.reward(battle.enemyKind,battle.outcome)
+                    if(battle.outcome==BattleOutcome.VICTORY)Text("+${reward.xp} опыта · +${reward.gold} золота",color=Gold,fontSize=14.sp)
+                    Text("Уровень ${progress.level} · ${progress.unlocked.size}/24 рун",color=Blue,fontSize=11.sp)
                     Button(onClick={reset();onRestart()}){Text("Новая дуэль")}
                 }
             }
@@ -421,7 +441,7 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                 row.forEach{item->
                                     val r=item.value
-                                    RuneTile(r,!free&&index==item.index,combo.mana+r.mana<=battle.mage.mana,{selectRune(item.index)},Modifier.weight(1f))
+                                    RuneTile(r,!free&&index==item.index,combo.mana+r.mana<=battle.mage.mana,{if(unlocked(r))selectRune(item.index) else feedback="${r.name} · откроется на ур. ${Progression.requiredLevel(r.glyph)}"},Modifier.weight(1f),unlocked(r))
                                 }
                                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
                             }
@@ -480,15 +500,15 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
 }
 
 @Composable
-private fun RuneTile(r:RuneSpell,selected:Boolean,affordable:Boolean,onClick:()->Unit,modifier:Modifier){
-    val tint=r.tint().copy(alpha=if(affordable)1f else .38f)
+private fun RuneTile(r:RuneSpell,selected:Boolean,affordable:Boolean,onClick:()->Unit,modifier:Modifier,unlocked:Boolean=true){
+    val tint=r.tint().copy(alpha=if(affordable&&unlocked)1f else .38f)
     val shape=RoundedCornerShape(9.dp)
     Column(modifier.height(61.dp).background(Brush.verticalGradient(listOf(tint.copy(alpha=if(selected).30f else .10f),Night)),shape)
         .border(if(selected)2.dp else 1.dp,tint,shape).clickable(onClick=onClick).padding(2.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Text(r.glyph,color=tint,fontSize=24.sp,lineHeight=26.sp,style=MaterialTheme.typography.bodyLarge.copy(shadow=if(selected)Shadow(tint,Offset.Zero,10f) else null))
         Text(r.name,color=if(affordable)Color.White else Muted,fontSize=9.sp,lineHeight=11.sp,maxLines=1)
-        Text("${r.mana} MP",color=if(affordable)Blue else Muted,fontSize=10.sp,lineHeight=11.sp)
+        Text(if(unlocked)"${r.mana} MP" else "🔒 Ур.${Progression.requiredLevel(r.glyph)}",color=if(affordable&&unlocked)Blue else Muted,fontSize=10.sp,lineHeight=11.sp)
     }
 }
 
@@ -625,7 +645,7 @@ private fun RuneCanvas(strokes: List<List<Offset>>, current: List<Offset>, guide
 }
 
 @Composable
-private fun GrimoireScreen(modifier: Modifier) {
+private fun GrimoireScreen(modifier: Modifier,progress:MageProgress) {
     var selected by rememberSaveable { mutableStateOf(0) }
     val rune=runes[selected]
     val strokes=remember { mutableStateListOf<List<Offset>>() }
@@ -633,7 +653,7 @@ private fun GrimoireScreen(modifier: Modifier) {
     var result by remember { mutableStateOf<RuneMatch?>(null) }
     var showGuide by rememberSaveable { mutableStateOf(true) }
     Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        SectionTitle("Гримуар","24 руны · выбери символ для тренировки")
+        SectionTitle("Гримуар","${progress.unlocked.size}/24 открыто · тренировка всех рун")
         RunePicker(selected){selected=it;strokes.clear();current=emptyList();result=null}
         Frame(Modifier.fillMaxWidth()) {
             Text("Тренировка: "+rune.glyph+" "+rune.name,color=Gold,fontSize=18.sp)
@@ -653,6 +673,7 @@ private fun GrimoireScreen(modifier: Modifier) {
                         Text(item.glyph,color=item.tint(),fontSize=36.sp)
                         Text(item.name,color=if(selected==index) Gold else Color.White,fontWeight=FontWeight.Bold)
                         Text(item.description+" · "+item.mana+" MP",color=Muted,fontSize=11.sp)
+                        Text(if(item.glyph in progress.unlocked)"Открыта" else "Откроется на уровне ${Progression.requiredLevel(item.glyph)}",color=if(item.glyph in progress.unlocked)Green else Gold,fontSize=11.sp)
                     }
                 }
             }
@@ -660,25 +681,6 @@ private fun GrimoireScreen(modifier: Modifier) {
         SectionTitle("Рецепты","Предварительный каталог")
         listOf("ᚠ + ᚢ" to "Огненный взрыв","ᛉ + ᛁ" to "Ледяной барьер","ᚠ + ᚢ + ᚺ" to "Пламя хаоса","ᛒ + ᛉ + ᚹ" to "Благословение").forEach { (glyph,name) ->
             Frame(Modifier.fillMaxWidth()) { Text(glyph,color=Gold,fontSize=25.sp);Text(name) }
-        }
-    }
-}
-
-@Composable
-private fun MageScreen(modifier: Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        SectionTitle("Твой маг","Предварительный профиль персонажа")
-        Fighter("Маг рун",false,Modifier.fillMaxWidth())
-        Frame(Modifier.fillMaxWidth()) {
-            Text("Характеристики",color=Gold,fontWeight=FontWeight.Bold)
-            listOf("Здоровье" to "112","Мана" to "32","Восстановление маны" to "+13 / ход","Щит" to "0").forEach { (name,value) ->
-                Row { Text(name,Modifier.weight(1f),color=Muted);Text(value,color=Gold) }
-            }
-        }
-        Frame(Modifier.fillMaxWidth()) {
-            Text("Экипировка",color=Gold,fontWeight=FontWeight.Bold)
-            listOf("Посох","Мантия","Амулет","Кольцо").forEach { Text(it+" · не экипировано",color=Muted) }
-            Text("Инвентарь и развитие — этап 6.",fontSize=12.sp,color=Muted)
         }
     }
 }
