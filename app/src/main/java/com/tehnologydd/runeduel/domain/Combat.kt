@@ -41,7 +41,9 @@ data class BattleState(
     val turn:Int=1,
     val log:List<String> = listOf("Дуэль началась. Начерти руны и создай заклинание."),
     val enemyKind:EnemyKind=EnemyKind.DRAGON,
-    val effects:List<BattleEffect> = emptyList()
+    val effects:List<BattleEffect> = emptyList(),
+    val allowedRunes:Set<String>?=null,
+    val spellBonuses:SpellBonuses=SpellBonuses()
 ) {
     val outcome get()=when {
         mage.hp==0->BattleOutcome.DEFEAT
@@ -74,7 +76,7 @@ object CombatEngine {
     )
     const val CRIT_CHANCE=.08
     fun cast(state:BattleState,combo:RuneCombo,roll:()->Double={Random.nextDouble()}):BattleState? {
-        if(state.outcome!=BattleOutcome.ACTIVE || combo.runes.isEmpty() || combo.mana>state.mage.mana)return null
+        if(state.outcome!=BattleOutcome.ACTIVE || combo.runes.isEmpty() || combo.mana>state.mage.mana || combo.runes.any{state.allowedRunes?.contains(it.glyph)==false})return null
         var mage=state.mage.copy(mana=state.mage.mana-combo.mana)
         var enemy=state.enemy
         var weaken=0
@@ -108,9 +110,9 @@ object CombatEngine {
             if(enemy.hp==0)break
             val p=r.effectivePower
             when(r.spell.kind) {
-                MagicKind.ATTACK->attack(p,r.spell.name,kind=if(r.glyph=="ᛊ")EffectKind.LIGHTNING else if(r.glyph=="ᛏ"||r.glyph=="ᚦ")EffectKind.STRIKE else EffectKind.FIRE)
-                MagicKind.DEFENSE->shield(p,r.spell.name)
-                MagicKind.HEAL->heal(p,r.spell.name)
+                MagicKind.ATTACK->attack(p+state.spellBonuses.attack,r.spell.name,kind=if(r.glyph=="ᛊ")EffectKind.LIGHTNING else if(r.glyph=="ᛏ"||r.glyph=="ᚦ")EffectKind.STRIKE else EffectKind.FIRE)
+                MagicKind.DEFENSE->shield(p+state.spellBonuses.defense,r.spell.name)
+                MagicKind.HEAL->heal(p+state.spellBonuses.heal,r.spell.name)
                 MagicKind.CONTROL->{weaken=(weaken+p).coerceAtMost(100);events.add("${r.spell.name}: ослабление +$p");effects.add(BattleEffect(false,true,if(r.glyph=="ᛁ")EffectKind.ICE else EffectKind.CONTROL,p,r.spell.name))}
                 MagicKind.BOOST->boost(p,r.spell.name)
             }
