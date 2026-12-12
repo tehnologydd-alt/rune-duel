@@ -23,8 +23,8 @@ internal object RigMotion {
         val p=phase.coerceIn(0f,1f)
         fun pulse(a:Float,b:Float):Float=if(p>a&&p<b)sin((p-a)/(b-a)*PI).toFloat().coerceAtLeast(0f) else 0f
         return RigPose(
-            if(dead)0f else sin(seconds*2.1f),
-            if(dead)0f else sin(seconds*1.3f),
+            if(dead)0f else sin(seconds*1.8f),
+            if(dead)0f else sin(seconds*1.05f),
             if(attacking)pulse(0f,.42f) else 0f,
             if(attacking)pulse(.23f,.86f) else 0f,
             if(hit)pulse(.56f,1f) else 0f,
@@ -32,90 +32,129 @@ internal object RigMotion {
     }
 }
 internal data class RigPart(val id:String,val x:Float,val y:Float,val width:Float,val height:Float,
-    val px:Float=.5f,val py:Float=.5f,val angle:Float=0f,val mirror:Boolean=false)
-
+    val px:Float=.5f,val py:Float=.5f,val angle:Float=0f,val mirror:Boolean=false) {
+    val pivot get()=Offset(x,y)
+}
+internal data class RigAnchors(val cast:Offset,val impact:Offset,val ward:Offset)
+internal fun rotatePoint(point:Offset,center:Offset,degrees:Float):Offset {
+    val angle=degrees*PI/180
+    val d=point-center
+    return center+Offset((d.x*cos(angle)-d.y*sin(angle)).toFloat(),(d.x*sin(angle)+d.y*cos(angle)).toFloat())
+}
+private fun RigPart.extent(im:ImageBitmap):Offset {
+    val fit=min(width/im.width,height/im.height)
+    return Offset(im.width*fit,im.height*fit)
+}
+private fun RigPart.socket(images:Map<String,ImageBitmap>,u:Float,v:Float):Offset {
+    val im=images[id]?:return pivot
+    val extent=extent(im)
+    val local=Offset((u-px)*extent.x*(if(mirror)-1 else 1),(v-py)*extent.y)
+    return rotatePoint(pivot+local,pivot,angle)
+}
 private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float){
     val im=images[p.id]?:return
-    val fit=min(p.width/im.width,p.height/im.height)
-    val w=im.width*fit;val h=im.height*fit
-    val pivot=Offset(p.x,p.y)
+    val extent=p.extent(im)
+    val w=extent.x;val h=extent.y
     withTransform({
-        rotate(p.angle,pivot)
-        if(p.mirror)scale(-1f,1f,pivot)
+        rotate(p.angle,p.pivot)
+        if(p.mirror)scale(-1f,1f,p.pivot)
     }){
         drawImage(im,dstOffset=IntOffset((p.x-p.px*w).roundToInt(),(p.y-p.py*h).roundToInt()),
             dstSize=IntSize(w.roundToInt().coerceAtLeast(1),h.roundToInt().coerceAtLeast(1)),alpha=alpha,filterQuality=FilterQuality.Medium)
     }
 }
-internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap>,feet:Offset,height:Float,pose:RigPose,attacking:Boolean,hit:Boolean):Boolean{
-    if(!images.keys.containsAll(RigCatalog.parts(kind)))return false
+internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap>,feet:Offset,height:Float,pose:RigPose,attacking:Boolean,hit:Boolean):RigAnchors?{
+    if(!images.keys.containsAll(RigCatalog.parts(kind)))return null
     val k=(height/300f).coerceAtLeast(.01f)
     val b=pose.breathe;val a=pose.anticipation;val r=pose.release;val hitP=pose.recoil
-    val body=150f+pose.sway*1.6f
-    val y=b*2f+a*6f-r*8f+hitP*7f
-    val turn= -a*4f+r*6f-hitP*8f
-    val alpha=if(pose.fall>0f).48f else 1f
+    val body=150f+pose.sway*1.1f
+    val y=b*1.6f+a*3f-r*4f+hitP*3f
+    val turn=-a*2.5f+r*3.5f-hitP*6f+pose.fall*24f
+    val root=feet-Offset(150*k,300*k)
+    val pivot=Offset(150f,280f)
+    val alpha=1f-pose.fall*.50f
+    var cast=Offset(body,125f+y);var impact=Offset(body,155f+y)
     withTransform({
-        translate(feet.x-150*k,feet.y-300*k)
+        translate(root.x,root.y)
         scale(k,k,Offset.Zero)
-        rotate(turn+pose.fall*14f,Offset(150f,280f))
+        rotate(turn,pivot)
     }){
-        fun p(id:String,x:Float,yy:Float,w:Float,h:Float,px:Float=.5f,py:Float=.5f,angle:Float=0f,mirror:Boolean=false)=part(images,RigPart(id,x,yy,w,h,px,py,angle,mirror),alpha)
+        fun p(id:String,x:Float,yy:Float,w:Float,h:Float,px:Float=.5f,py:Float=.5f,angle:Float=0f,mirror:Boolean=false):RigPart {
+            val item=RigPart(id,x,yy,w,h,px,py,angle,mirror)
+            part(images,item,alpha)
+            return item
+        }
         when(kind){
             EnemyKind.DRAGON->{
-                p("tail_full",body+21,227f+y,140f,52f,.13f,.5f,pose.sway*9)
-                p("wing_left",body-24,127f+y,142f,162f,.84f,.48f,-b*5-a*10+r*14)
-                p("wing_right",body+24,127f+y,142f,162f,.16f,.48f,b*5+a*10-r*14)
-                p("hindleg_01",body-32,220f,62f,90f,.45f,.3f,-a*4)
-                p("hindleg_01",body+32,220f,62f,90f,.45f,.3f,a*4,true)
-                p("neck_01",body,105f+y,58f,75f,.53f,.70f,-r*7+hitP*8)
-                p("torso_front",body,170f+y,120f,142f)
-                p("foreleg_01",body-42,190f+y,60f,106f,.5f,.17f,-r*12+hitP*6)
-                p("foreleg_02",body+42,190f+y,60f,106f,.5f,.17f,r*12-hitP*6,true)
-                val head=when{hit&&hitP>.2f->"head_hurt";attacking&&r>.45f->"head_fire";attacking&&a>.2f->"head_attack";else->"head_idle"}
-                p(head,body+2,90f+y,94f,82f,.57f,.72f,-a*6+r*9-hitP*12)
+                // Wing roots use the inner shoulder edges, not the middle of the membranes.
+                p("tail_full",body+26,214f+y,146f,49f,.10f,.48f,pose.sway*6)
+                p("wing_left",body-36,130f+y,146f,165f,.87f,.36f,-b*3-a*6+r*9)
+                p("wing_right",body+36,130f+y,146f,165f,.13f,.36f,b*3+a*6-r*9)
+                p("hindleg_01",body-32,198f+y*.4f,65f,108f,.68f,.12f,-a*2)
+                p("hindleg_01",body+32,198f+y*.4f,65f,108f,.68f,.12f,a*2,true)
+                val neck=p("neck_01",body,125f+y,67f,93f,.54f,.84f,-r*5+hitP*5)
+                p("torso_front",body,166f+y,140f,135f,.5f,.5f)
+                p("foreleg_01",body-47,158f+y,65f,128f,.56f,.12f,-r*6+hitP*3)
+                p("foreleg_02",body+47,158f+y,82f,126f,.74f,.13f,r*6-hitP*3,true)
+                val headId=when{hit&&hitP>.24f->"head_hurt";attacking&&r>.48f->"head_fire";attacking&&a>.28f->"head_attack";else->"head_idle"}
+                val n=neck.socket(images,.60f,.18f)
+                val head=p(headId,n.x,n.y,104f,104f,.71f,.80f,neck.angle-a*3+r*5-hitP*5)
+                cast=head.socket(images,.24f,if(headId=="head_fire").62f else .70f)
+                impact=Offset(body,164f+y)
             }
             EnemyKind.GUARDIAN->{
-                p("leg_front_left",body-28,211f,55f,92f,.5f,.1f,-a*3+r*5)
-                p("leg_front_right",body+28,211f,55f,92f,.5f,.1f,a*3-r*5)
-                p("torso_front",body,159f+y,142f,134f)
-                p("arm_01",body-51,119f+y,75f,123f,.62f,.18f,-a*18+r*34-hitP*8)
-                p("arm_03",body+51,119f+y,75f,123f,.38f,.18f,a*8-r*13)
-                val head=if(hit&&hitP>.25f)"head_broken" else if(attacking&&r>.2f)"head_enraged" else "head_idle"
-                p(head,body,82f+y,74f,76f,.5f,.80f,-a*4+r*4-hitP*9)
-                p("hammer",body-77-r*7,194f+y,49f,126f,.5f,.72f,-a*40+r*50)
-                p("shield",body+75,186f+y-a*16,80f,111f,.5f,.5f,a*12-r*5)
+                p("leg_front_left",body-30,197f+y*.3f,61f,108f,.50f,.08f,-a*1.5f+r*2)
+                p("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f,a*1.5f-r*2)
+                val left=p("arm_01",body-48,120f+y,78f,130f,.66f,.16f,-a*24+r*29-hitP*6)
+                val right=p("arm_03",body+48,120f+y,78f,130f,.34f,.16f,a*8-r*12)
+                p("torso_front",body,158f+y,145f,125f)
+                val headId=if(hit&&hitP>.30f)"head_broken" else if(attacking&&r>.25f)"head_enraged" else "head_idle"
+                p(headId,body,107f+y,69f,75f,.5f,.80f,-a*3+r*3-hitP*5)
+                val grip=left.socket(images,.52f,.85f)
+                val hammer=p("hammer",grip.x,grip.y,62f,141f,.5f,.67f,left.angle-12f)
+                val hold=right.socket(images,.47f,.69f)
+                p("shield",hold.x,hold.y,84f,115f,.52f,.52f,right.angle)
+                cast=hammer.socket(images,.5f,.14f)
+                impact=Offset(body,158f+y)
             }
             EnemyKind.WITCH->{
-                p("cloak_01",body,179f+y,145f,205f,.5f,.20f,pose.sway*4-r*5)
-                p("robe_01",body,193f+y,106f,126f,.5f,.08f,pose.sway*2)
-                p("torso_02",body,132f+y,81f,100f)
-                p("arm_01",body-31,102f+y,48f,105f,.65f,.12f,-a*10+r*15)
-                p("arm_02",body+31,102f+y,48f,105f,.35f,.12f,a*12-r*45)
-                p("hood_01",body,69f+y,91f,83f,.5f,.6f)
-                val head=if(hit&&hitP>.2f)"head_angry" else if(attacking&&r>.25f)"head_cast" else "head_idle"
-                p(head,body,65f+y,45f,52f,.5f,.5f,hitP*7)
-                p("staff_ice",body-60,176f+y,39f,213f,.5f,.60f,-a*12+r*8)
+                // Cloak and skirt share the waist attachment; head sits over the hood interior.
+                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,pose.sway*2-r*3)
+                p("robe_01",body,176f+y,127f,132f,.5f,.12f,pose.sway*1.5f)
+                val left=p("arm_01",body-27,111f+y,63f,101f,.72f,.12f,-a*10+r*12)
+                val right=p("arm_02",body+27,111f+y,63f,101f,.28f,.12f,a*12-r*39)
+                p("torso_02",body,140f+y,85f,104f)
+                p("hood_01",body,78f+y,89f,91f,.50f,.48f,hitP*3)
+                val headId=if(hit&&hitP>.25f)"head_angry" else if(attacking&&r>.25f)"head_cast" else "head_idle"
+                p(headId,body,96f+y,43f,51f,.5f,.82f,hitP*3)
+                val grip=left.socket(images,.23f,.86f)
+                p("staff_ice",grip.x,grip.y,45f,224f,.5f,.62f,left.angle*.65f-8f)
+                cast=right.socket(images,.82f,.88f)
+                impact=Offset(body,143f+y)
             }
         }
     }
-    return true
+    fun world(p:Offset)=root+rotatePoint(p,pivot,turn)*k
+    return RigAnchors(world(cast),world(impact),world(impact))
 }
 
 internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String):Offset?{
-    if(!images.keys.containsAll(listOf(handId,"grip_hand_basic",staffId)))return null
-    val alpha=if(pose.fall>0).42f else 1f
-    val rise=pose.release*height*.035f-pose.anticipation*height*.02f-pose.recoil*height*.018f
-    val left=Offset(width*.04f,height+height*.025f-rise)
-    val right=Offset(width*.86f,height+height*.025f-pose.release*height*.016f)
-    val handW=min(width*.37f,height*.43f)
-    val handH=height*.39f
-    val staffH=height*.76f
-    val gripW=min(width*.26f,height*.32f)
-    val gripH=height*.32f
-    val angle=pose.sway*1.4f-pose.release*7f+pose.recoil*4f
-    part(images,RigPart(staffId,right.x-gripW*.18f,right.y-gripH*.34f,width*.24f,staffH,.5f,.78f,angle),alpha)
-    part(images,RigPart("grip_hand_basic",right.x,right.y,gripW,gripH,.72f,.93f,angle),alpha)
-    part(images,RigPart(handId,left.x+handW*.24f,left.y,handW,handH,.25f,.95f,-pose.sway*2-pose.release*8+pose.anticipation*5),alpha)
-    return Offset(left.x+handW*.54f,left.y-handH*.72f)
+    val gripId=if(handId=="cast_hand_gold"||handId=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
+    if(!images.keys.containsAll(listOf(handId,gripId,staffId)))return null
+    val alpha=1f-pose.fall*.58f
+    val rise=pose.release*height*.045f-pose.anticipation*height*.017f-pose.recoil*height*.021f
+    val handH=min(height*.42f,width*.57f)
+    val gripH=min(height*.34f,width*.45f)
+    val staffH=min(height*.78f,width*1.35f)
+    val angle=pose.sway*1.15f-pose.release*5f+pose.recoil*3f
+    val grip=RigPart(gripId,width*.86f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.66f,.97f,angle)
+    // The PNG already includes a short shaft. Align the independent staff to its centerline.
+    val gripPoint=grip.socket(images,if(gripId=="grip_hand_gold").78f else .80f,.26f)
+    part(images,RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.64f,angle),alpha)
+    part(images,grip,alpha)
+    val hand=RigPart(handId,width*.15f,height+height*.025f-rise,width*.47f,handH,.30f,.95f,
+        -pose.sway*1.4f-pose.release*7+pose.anticipation*4)
+    part(images,hand,alpha)
+    // Same transform for palm and the emission point: they cannot drift apart.
+    return hand.socket(images,.70f,.29f)
 }
