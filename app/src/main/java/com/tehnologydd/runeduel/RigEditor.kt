@@ -35,7 +35,9 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val context=LocalContext.current
     val revision=LocalArtRevision.current
     val scope=rememberCoroutineScope()
-    var draft by remember{mutableStateOf(profile)}
+    val draftPrefs=remember(context){context.getSharedPreferences("rig_editor_draft",0)}
+    var draft by remember{mutableStateOf(runCatching{draftPrefs.getString("draft",null)?.let(RigProfiles::decode)?:profile}.getOrDefault(profile))}
+    LaunchedEffect(draft){draftPrefs.edit().putString("draft",RigProfiles.encode(draft)).apply()}
     var actor by remember{mutableStateOf(EditorActor.MAGE)}
     var selectedStaff by remember{mutableStateOf(appearance.staff)}
     var selectedHand by remember{mutableStateOf(appearance.hand)}
@@ -75,7 +77,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     while(true){val count=reader.read(buffer);if(count<0)break;require(out.length+count<=128_000){"Файл слишком большой"};out.append(buffer,0,count)}
                     RigProfiles.decode(out.toString())
                 }
-            }}.onSuccess{draft=it;message="Карта загружена. Нажми «Применить»."}.onFailure{message=it.message?:"Ошибка импорта"}
+            }}.onSuccess{draft=it;message="Карта загружена. Нажми «Сохранить»."}.onFailure{message=it.message?:"Ошибка импорта"}
         }
     }
     val images=remember(context,revision,actor){
@@ -115,7 +117,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
             Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
               Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Конструктор персонажей",color=Gold,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    Text("Конструктор",color=Gold,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                     TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Увеличить",fontSize=11.sp)}
                     TextButton(onClick=onClose){Text("Закрыть",fontSize=11.sp)}
                 }
@@ -189,11 +191,13 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     EditSlider("Угол",a.angle,-180f..180f){set(a.copy(angle=it))}
                     EditSlider("Центр вращения X",a.pivotX,-1f..1f){set(a.copy(pivotX=it))}
                     EditSlider("Центр вращения Y",a.pivotY,-1f..1f){set(a.copy(pivotY=it))}
-                    EditSlider("Точка хвата / эффекта X",a.socketX,-1f..1f){set(a.copy(socketX=it))}
-                    EditSlider("Точка хвата / эффекта Y",a.socketY,-1f..1f){set(a.copy(socketY=it))}
+                    if(!selected.endsWith("_fingers")){
+                        EditSlider("Точка хвата / эффекта X",a.socketX,-1f..1f){set(a.copy(socketX=it))}
+                        EditSlider("Точка хвата / эффекта Y",a.socketY,-1f..1f){set(a.copy(socketY=it))}
+                    }else Text("Пальцы всегда поверх оружия. Перемести их на рукоять; они наследуют движение кисти.",fontSize=11.sp,color=Gold)
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Checkbox(checked=a.flip,onCheckedChange={set(a.copy(flip=it))});Text("Отразить",fontSize=12.sp,modifier=Modifier.weight(1f))
-                        if(!selected.endsWith("_fingers")){Checkbox(checked=a.front,onCheckedChange={set(a.copy(front=it))});Text("Оружие поверх ладони",fontSize=11.sp)}
+                        
                     }
                     Row{
                         TextButton(onClick={draft=draft-selected}){Text("Сброс детали",fontSize=11.sp)}
@@ -206,7 +210,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     OutlinedButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
                     OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Экспорт JSON",fontSize=11.sp)}
-                    Button(onClick={if(onApply(draft))message="Сохранено и применено в игре" else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Сохранить",fontSize=11.sp)}
+                    Button(onClick={if(onApply(draft))message="Сохранено и применено в игре" else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Сохранить",fontSize=12.sp)}
                 }
             }
         }
