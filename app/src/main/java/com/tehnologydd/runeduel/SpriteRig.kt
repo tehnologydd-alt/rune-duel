@@ -71,6 +71,21 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
         }
     }
 }
+/** Foreground fingers inherit the complete wrist transform, including mirroring.
+ * Their own calibration is relative to that wrist, never to screen coordinates.
+ */
+private fun DrawScope.gripFingers(
+    actor:String,hand:RigPart,images:Map<String,ImageBitmap>,alpha:Float,
+    calibration:RigCalibration,unit:Float=1f,world:(Offset)->Offset={it},worldAngle:Float=0f
+){
+    val id=hand.id+"_fingers"
+    if(id !in images)return
+    val (u,v)=GripMasks.center(actor,hand.id)
+    val pivot=hand.socket(images,u,v)
+    val item=hand.copy(id=id,x=pivot.x,y=pivot.y,px=u,py=v)
+    val calibrated=calibration.adjust("$actor/$id",item,unit=unit,parentAngle=hand.angle,world=world,worldAngle=worldAngle)
+    part(images,calibrated,alpha)
+}
 internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap>,feet:Offset,height:Float,pose:RigPose,attacking:Boolean,hit:Boolean,calibration:RigCalibration=RigCalibration()):RigAnchors?{
     if(!images.keys.containsAll(RigCatalog.parts(kind)))return null
     val k=(height/300f).coerceAtLeast(.01f)
@@ -126,8 +141,7 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 part(images,left,alpha)
                 val hammer=adjusted(RigPart("hammer",grip.x,grip.y,74f,158f,.50f,.70f,left.angle-58f),left.angle)
                 part(images,hammer,alpha)
-                // Redraw only the fist over the handle; the head stays outside the forearm.
-                if(!calibration.front(prefix+"hammer"))part(images,left,alpha,.81f)
+                gripFingers("guardian",left,images,alpha,calibration,world=::world,worldAngle=turn)
                 part(images,right,alpha)
                 val hold=socket(right,.38f,.88f)
                 val shield=adjusted(RigPart("shield",hold.x,hold.y,84f,115f,.50f,.68f,right.angle*.65f),right.angle)
@@ -147,7 +161,7 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 part(images,left,alpha)
                 val staff=adjusted(RigPart("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,left.angle-17f),left.angle)
                 part(images,staff,alpha)
-                if(!calibration.front(prefix+"staff_ice"))part(images,left,alpha,.79f)
+                gripFingers("witch",left,images,alpha,calibration,world=::world,worldAngle=turn)
                 part(images,right,alpha)
                 p("hood_01",body,78f+y,89f,91f,.50f,.48f)
                 p("head_idle",body,96f+y,43f,51f,.5f,.82f)
@@ -175,7 +189,9 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
     val gripPoint=socket(grip,if(gripId=="grip_hand_gold").735f else .755f,.22f)
     val staff=adjusted(RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,grip.angle),grip.angle)
-    if(calibration.front("mage/"+staffId)){part(images,grip,alpha);part(images,staff,alpha)}else{part(images,staff,alpha);part(images,grip,alpha)}
+    part(images,grip,alpha)
+    part(images,staff,alpha)
+    gripFingers("mage",grip,images,alpha,calibration,unit=width/300f)
     val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
         -pose.sway*.7f-pose.guard*12f))
     val ward=socket(hand,.65f,.37f)-Offset(0f,height*.035f)
