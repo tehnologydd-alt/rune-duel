@@ -72,12 +72,27 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
         }
     }
 }
+/** Stable z-order overrides, independent of parent-child transform evaluation. */
+private class RigPainter(val actor:String,val cal:RigCalibration,val images:Map<String,ImageBitmap>,val alpha:Float){
+    private val items=mutableListOf<Pair<Int,RigPart>>()
+    fun add(p:RigPart,key:String=p.id){items.add(cal.layer("$actor/$key") to p)}
+    fun draw(scope:DrawScope){with(scope){items.sortedBy{it.first}.forEach{part(images,it.second,alpha)}}}
+}
+internal fun inheritPart(base:RigPart,parent:RigPart,child:RigPart):RigPart {
+    val scale=parent.width/base.width
+    val d=(child.pivot-base.pivot)*scale
+    val local=if(parent.mirror!=base.mirror)Offset(-d.x,d.y) else d
+    val turn=parent.angle-base.angle
+    val at=parent.pivot+rotatePoint(local,Offset.Zero,turn)
+    return child.copy(x=at.x,y=at.y,width=child.width*scale,height=child.height*scale,angle=child.angle+turn,mirror=child.mirror xor (parent.mirror!=base.mirror))
+}
+
 /** Foreground fingers inherit the complete wrist transform, including mirroring.
  * Their own calibration is relative to that wrist, never to screen coordinates.
  */
 private fun DrawScope.gripFingers(
     actor:String,hand:RigPart,images:Map<String,ImageBitmap>,alpha:Float,
-    calibration:RigCalibration,unit:Float=1f,world:(Offset)->Offset={it},worldAngle:Float=0f
+    calibration:RigCalibration,painter:RigPainter,unit:Float=1f,world:(Offset)->Offset={it},worldAngle:Float=0f
 ){
     val sourceId=hand.id.removeSuffix("_hand")
     val id=sourceId+"_fingers"
@@ -86,7 +101,7 @@ private fun DrawScope.gripFingers(
     val pivot=hand.socket(images,u,v)
     val item=hand.copy(id=id,x=pivot.x,y=pivot.y,px=u,py=v)
     val calibrated=calibration.adjust("$actor/$id",item,unit=unit,parentAngle=hand.angle,world=world,worldAngle=worldAngle)
-    part(images,calibrated,alpha)
+    painter.add(calibrated)
 }
 /** The parent carries its original calibration. Every child uses the same source
  * image coordinate system, but has a pivot of its own. */
@@ -95,11 +110,11 @@ internal fun attachedPart(parent:RigPart,id:String,pivot:Offset,u:Float,v:Float,
 
 private fun DrawScope.articulate(
     actor:String,root:RigPart,images:Map<String,ImageBitmap>,alpha:Float,
-    elbow:Float,wrist:Float,cal:RigCalibration,unit:Float=1f,
+    elbow:Float,wrist:Float,cal:RigCalibration,painter:RigPainter,unit:Float=1f,
     world:(Offset)->Offset={it},worldAngle:Float=0f
 ):RigPart {
     val j=JointCatalog.spec(actor,root.id)
-    if(j==null||root.id+"_upper" !in images){part(images,root,alpha);return root}
+    if(j==null||root.id+"_upper" !in images){painter.add(root);return root}
     val upper=root.copy(id=root.id+"_upper")
     val joint=root.socket(images,j.elbowX,j.elbowY)
     val lower=cal.adjust("$actor/${root.id}_lower",attachedPart(root,root.id+"_lower",joint,j.elbowX,j.elbowY,elbow),
@@ -108,7 +123,7 @@ private fun DrawScope.articulate(
     val hand=cal.adjust("$actor/${root.id}_hand",attachedPart(lower,root.id+"_hand",next,j.wristX,j.wristY,wrist),
         unit=unit,parentAngle=lower.angle,world=world,worldAngle=worldAngle)
     // The cuff / knee guard on the lower section covers the joint overlap.
-    part(images,upper,alpha);part(images,lower,alpha);part(images,hand,alpha)
+    painter.add(upper,root.id);painter.add(lower);painter.add(hand)
     return hand
 }
 
@@ -122,10 +137,10 @@ private fun legacySocket(actor:String,root:RigPart,part:RigPart,images:Map<Strin
  * All three PNG sections use identical source dimensions, maintaining alignment. */
 private fun DrawScope.modularWeapon(
     actor:String,weapon:RigPart,images:Map<String,ImageBitmap>,alpha:Float,
-    cal:RigCalibration,unit:Float=1f,world:(Offset)->Offset={it},worldAngle:Float=0f
+    cal:RigCalibration,painter:RigPainter,unit:Float=1f,world:(Offset)->Offset={it},worldAngle:Float=0f
 ):RigPart {
     val id=weapon.id
-    if(id+"_grip" !in images){part(images,weapon,alpha);return weapon}
+    if(id+"_grip" !in images){painter.add(weapon);return weapon}
     val y=JointCatalog.gripY(id)
     val band=JointCatalog.gripBand(id)
     val center=weapon.socket(images,.5f,y)
@@ -138,7 +153,7 @@ private fun DrawScope.modularWeapon(
     }
     val tip=end("tip",y-band)
     val tail=end("tail",y+band)
-    part(images,tail,alpha);part(images,tip,alpha);part(images,grip,alpha)
+    painter.add(tail,if(cal.profile.containsKey("$actor/${tail.id}"))tail.id else id);painter.add(tip,if(cal.profile.containsKey("$actor/${tip.id}"))tip.id else id);painter.add(grip,if(cal.profile.containsKey("$actor/${grip.id}"))grip.id else id)
     return tip
 }
 
@@ -158,8 +173,18 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     var cast=Offset(body,125f+y);var impact=Offset(body,155f+y);var guardPoint:Offset?=null
     val g=pose.guard
     val prefix=kind.name.lowercase()+"/"
+    val painter=RigPainter(kind.name.lowercase(),calibration,images,alpha)
+    val bodyBase=when(kind){EnemyKind.GUARDIAN->RigPart("torso_front",body,158f,145f,125f);EnemyKind.WITCH->RigPart("torso_02",body,140f,85f,104f);else->null}
+    var bodyActual:RigPart?=null
     fun world(p:Offset)=root+rotatePoint(breathing(p),pivot,turn)*k
-    fun adjusted(p:RigPart,parentAngle:Float=0f)=calibration.adjust(prefix+p.id,p,parentAngle=parentAngle,world=::world,worldAngle=turn)
+    bodyActual=bodyBase?.let{calibration.adjust(prefix+it.id,it,world=::world,worldAngle=turn)}
+    fun adjusted(p:RigPart,parentAngle:Float=0f):RigPart {
+        val base=bodyBase;val actual=bodyActual
+        if(base!=null&&actual!=null&&p.id==base.id)return actual
+        val isBodyChild=base!=null&&actual!=null&&(p.id.startsWith("arm_")||p.id.startsWith("leg_")||p.id.startsWith("head_")||p.id=="hood_01"||p.id=="cloak_01"||p.id=="robe_01")
+        val item=if(isBodyChild)inheritPart(base!!,actual!!,p) else p
+        return calibration.adjust(prefix+p.id,item,parentAngle=parentAngle+if(isBodyChild)actual!!.angle-base!!.angle else 0f,world=::world,worldAngle=turn)
+    }
     fun socket(p:RigPart,u:Float,v:Float)=calibration.socket(prefix+p.id,p,images,u,v)
     withTransform({
         translate(root.x,root.y)
@@ -169,7 +194,7 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     }){
         fun p(id:String,x:Float,yy:Float,w:Float,h:Float,px:Float=.5f,py:Float=.5f,angle:Float=0f,mirror:Boolean=false):RigPart {
             val item=adjusted(RigPart(id,x,yy,w,h,px,py,angle,mirror))
-            part(images,item,alpha)
+            painter.add(item)
             return item
         }
         when(kind){
@@ -195,21 +220,21 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 val crouch=3.8f*a+4.5f*g+2.5f*hitP
                 val legL=adjusted(RigPart("leg_front_left",body-30,197f+y*.3f,61f,108f,.50f,.08f,-crouch*.45f))
                 val legR=adjusted(RigPart("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f,crouch*.45f))
-                articulate("guardian",legL,images,alpha,crouch,-crouch*.55f,calibration,world=::world,worldAngle=turn)
-                articulate("guardian",legR,images,alpha,-crouch,crouch*.55f,calibration,world=::world,worldAngle=turn)
+                articulate("guardian",legL,images,alpha,crouch,-crouch*.55f,calibration,painter,world=::world,worldAngle=turn)
+                articulate("guardian",legR,images,alpha,-crouch,crouch*.55f,calibration,painter,world=::world,worldAngle=turn)
                 p("torso_front",body,158f+y,145f,125f)
                 // One transform per arm and weapon. Grip is the center of the actual fist.
                 val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, b*.9f-a*12f+r*25f-hitP*4f))
                 val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, -b*.65f+g*31f))
-                val fist=articulate("guardian",left,images,alpha,-a*18f+r*11f,a*4f-r*5f,calibration,world=::world,worldAngle=turn)
+                val fist=articulate("guardian",left,images,alpha,-a*18f+r*11f,a*4f-r*5f,calibration,painter,world=::world,worldAngle=turn)
                 val grip=legacySocket("guardian",left,fist,images,calibration,.65f,.90f)
                 val hammer=adjusted(RigPart("hammer",grip.x,grip.y,74f,158f,.50f,.70f,fist.angle-58f),fist.angle)
-                val hammerTip=modularWeapon("guardian",hammer,images,alpha,calibration,world=::world,worldAngle=turn)
-                gripFingers("guardian",fist,images,alpha,calibration,world=::world,worldAngle=turn)
-                val guardHand=articulate("guardian",right,images,alpha,g*19f,-g*12f,calibration,world=::world,worldAngle=turn)
+                val hammerTip=modularWeapon("guardian",hammer,images,alpha,calibration,painter,world=::world,worldAngle=turn)
+                gripFingers("guardian",fist,images,alpha,calibration,painter,world=::world,worldAngle=turn)
+                val guardHand=articulate("guardian",right,images,alpha,g*19f,-g*12f,calibration,painter,world=::world,worldAngle=turn)
                 val hold=legacySocket("guardian",right,guardHand,images,calibration,.38f,.88f)
                 val shield=adjusted(RigPart("shield",hold.x,hold.y,84f,115f,.50f,.68f,guardHand.angle*.65f),guardHand.angle)
-                part(images,shield,alpha)
+                painter.add(shield)
                 p("head_idle",body,107f+y,69f,75f,.5f,.80f,0f)
                 cast=legacySocket("guardian",hammer,hammerTip,images,calibration,.50f,.13f)
                 guardPoint=socket(shield,.50f,.44f)
@@ -221,19 +246,30 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 p("torso_02",body,140f+y,85f,104f)
                 val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,b*1.1f-a*10f+r*21f))
                 val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,-b*.8f+g*76f))
-                val fist=articulate("witch",left,images,alpha,-a*15f+r*9f,a*5f-r*4f,calibration,world=::world,worldAngle=turn)
+                val fist=articulate("witch",left,images,alpha,-a*15f+r*9f,a*5f-r*4f,calibration,painter,world=::world,worldAngle=turn)
                 val grip=legacySocket("witch",left,fist,images,calibration,.12f,.86f)
                 val staff=adjusted(RigPart("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,fist.angle-17f),fist.angle)
-                val staffTip=modularWeapon("witch",staff,images,alpha,calibration,world=::world,worldAngle=turn)
-                gripFingers("witch",fist,images,alpha,calibration,world=::world,worldAngle=turn)
-                val guardHand=articulate("witch",right,images,alpha,g*24f,-g*10f,calibration,world=::world,worldAngle=turn)
-                p("hood_01",body,78f+y,89f,91f,.50f,.48f)
-                p("head_idle",body,96f+y,43f,51f,.5f,.82f)
+                val staffTip=modularWeapon("witch",staff,images,alpha,calibration,painter,world=::world,worldAngle=turn)
+                gripFingers("witch",fist,images,alpha,calibration,painter,world=::world,worldAngle=turn)
+                val guardHand=articulate("witch",right,images,alpha,g*24f,-g*10f,calibration,painter,world=::world,worldAngle=turn)
+                val head=adjusted(RigPart("head_idle",body,96f+y,43f,51f,.5f,.82f))
+                val hood=adjusted(RigPart("hood_01",body,78f+y,89f,91f,.50f,.48f))
+                // Both hood layers follow head edits. Preserve the original calibrated hood.
+                val neutralHead=bodyBase?.let{base->bodyActual?.let{inheritPart(base,it,RigPart("head_idle",body,96f+y,43f,51f,.5f,.82f))}}?:RigPart("head_idle",body,96f+y,43f,51f,.5f,.82f)
+                val attachedHood=inheritPart(neutralHead,head,hood)
+                if("hood_back" in images&&"hood_front" in images){
+                    painter.add(attachedHood.copy(id="hood_back"),"hood_01")
+                    painter.add(head)
+                    val front=calibration.adjust(prefix+"hood_front",attachedHood.copy(id="hood_front"),parentAngle=attachedHood.angle,world=::world,worldAngle=turn)
+                    painter.add(front)
+                }else{painter.add(head);painter.add(attachedHood)}
+
                 cast=legacySocket("witch",staff,staffTip,images,calibration,.50f,.10f)
                 guardPoint=legacySocket("witch",right,guardHand,images,calibration,.83f,.86f)
                 impact=Offset(body,143f+y)
             }
         }
+        painter.draw(this)
     }
     return RigAnchors(world(cast),world(impact),world(guardPoint?:impact))
 }
@@ -242,6 +278,7 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     val gripId=if(handId=="cast_hand_gold"||handId=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     if(!images.keys.containsAll(listOf(handId,gripId,staffId)))return null
     val alpha=1f-pose.fall*.58f
+    val painter=RigPainter("mage",calibration,images,alpha)
     val rise=pose.release*height*.045f-pose.anticipation*height*.017f-pose.recoil*height*.021f
     val handH=min(height*.42f,width*.57f)
     val gripH=min(height*.34f,width*.45f)
@@ -251,18 +288,21 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     fun socket(p:RigPart,u:Float,v:Float)=calibration.socket("mage/"+p.id,p,images,u,v)
     val grip=adjusted(RigPart(gripId,width*.91f,height+height*.025f+pose.breathe*height*.003f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true))
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
-    val fist=articulate("mage",grip,images,alpha,pose.anticipation*5f-pose.release*6f,pose.release*3f,calibration,unit=width/300f)
+    // Restore the approved original right-arm silhouette and wrist pose.
+    val fist=grip
+    painter.add(fist)
     val gripPoint=legacySocket("mage",grip,fist,images,calibration,if(gripId=="grip_hand_gold").735f else .755f,.22f)
     val staff=adjusted(RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,fist.angle),fist.angle)
-    val staffTip=modularWeapon("mage",staff,images,alpha,calibration,unit=width/300f)
-    gripFingers("mage",fist,images,alpha,calibration,unit=width/300f)
+    val staffTip=modularWeapon("mage",staff,images,alpha,calibration,painter,unit=width/300f)
+    gripFingers("mage",fist,images,alpha,calibration,painter,unit=width/300f)
     val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f+pose.breathe*height*.004f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
         -pose.sway*.7f-pose.guard*12f))
     // Ward callback stays behind the raised hand, as in the original renderer.
     val wardPreview=socket(hand,.65f,.37f)-Offset(0f,height*.035f)
     drawWard(wardPreview)
-    val palm=articulate("mage",hand,images,alpha,-pose.guard*9f,pose.guard*6f,calibration,unit=width/300f)
+    val palm=articulate("mage",hand,images,alpha,-pose.guard*9f,pose.guard*6f,calibration,painter,unit=width/300f)
     val ward=legacySocket("mage",hand,palm,images,calibration,.65f,.37f)-Offset(0f,height*.035f)
+    painter.draw(this)
     return RigAnchors(legacySocket("mage",staff,staffTip,images,calibration,.50f,.10f),Offset(width*.50f,height*.82f),ward)
 }
 
