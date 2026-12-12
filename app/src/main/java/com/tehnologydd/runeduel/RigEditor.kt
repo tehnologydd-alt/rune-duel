@@ -140,7 +140,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
             if(currentPoseMode&&!key.endsWith("_tip")&&!key.endsWith("_tail")){
                 draft=RigPoseEditing.drag(draft,key,handles,delta,factor)
             }else{
-                val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor
+                val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor.coerceAtLeast(.001f)
                 val old=draft[key]?:RigAdjustment()
                 draft=RigEditLocks.change(draft,key,old.copy(dx=old.dx+d.x,dy=old.dy+d.y))
             }
@@ -244,7 +244,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                                 if(!active&&!moved){
                                     val up=event.changes.firstOrNull{it.id==down.id}?:down
                                     if(up.uptimeMillis-down.uptimeMillis<300L){
-                                        if(up.uptimeMillis-lastTap in 1..350 && (down.position-lastPosition).getDistance()<viewConfiguration.touchSlop*3f){
+                                        if(up.uptimeMillis-lastTap in 1L..350L && (down.position-lastPosition).getDistance()<viewConfiguration.touchSlop*3f){
                                             resetCamera();lastTap=-1000L;up.consume()
                                         }else{lastTap=up.uptimeMillis;lastPosition=down.position}
                                     }
