@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,6 +40,8 @@ internal object JointCatalog {
     fun gripY(id:String)=if(id=="hammer").70f else .61f
     fun gripBand(id:String)=if(id=="hammer").075f else .055f
     fun segments(actor:String,id:String):List<String> = when{
+        actor=="mage"&&id.startsWith("grip_hand_")->emptyList()
+        actor=="witch"&&id=="hood_01"->listOf("hood_front")
         spec(actor,id)!=null->listOf(id+"_lower",id+"_hand")
         weapon(id)->listOf(id+"_grip",id+"_tip",id+"_tail")
         else->emptyList()
@@ -61,7 +66,24 @@ internal fun prepareJointLayers(actor:String,source:Map<String,ImageBitmap>):Map
     }
     for((id,im) in source){
         val j=JointCatalog.spec(actor,id)
-        if(j!=null){
+        if(actor=="witch"&&id=="hood_01"){
+            // Mask follows the gold rim of the original 178x179 hood. The dark
+            // inside fabric stays behind the face; the embroidered crown stays above it.
+            val src=im.asAndroidBitmap()
+            val w=src.width;val h=src.height
+            val mask=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            val polygon=listOf(0f to 0f,1f to 0f,1f to .60f,.92f to .59f,.74f to .45f,.57f to .35f,.50f to .43f,.42f to .35f,.24f to .47f,.08f to .60f,0f to .64f)
+            val path=Path().apply{moveTo(polygon[0].first*w,polygon[0].second*h);polygon.drop(1).forEach{(x,y)->lineTo(x*w,y*h)};close()}
+            Canvas(mask).drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.WHITE})
+            fun layer(mode:PorterDuff.Mode):ImageBitmap{
+                val copy=src.copy(Bitmap.Config.ARGB_8888,true)?:return im
+                Canvas(copy).drawBitmap(mask,0f,0f,Paint(Paint.ANTI_ALIAS_FLAG).apply{xfermode=PorterDuffXfermode(mode)})
+                return copy.asImageBitmap()
+            }
+            out["hood_back"]=layer(PorterDuff.Mode.DST_OUT)
+            out["hood_front"]=layer(PorterDuff.Mode.DST_IN)
+            mask.recycle()
+        }else if(j!=null&&!(actor=="mage"&&id.startsWith("grip_hand_"))){
             val overlap=.025f
             if(j.reverse){
                 out[id+"_upper"]=slice(im,j.elbowY-overlap,1f)
