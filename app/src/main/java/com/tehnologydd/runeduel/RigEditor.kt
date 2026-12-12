@@ -3,7 +3,12 @@ package com.tehnologydd.runeduel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -50,6 +55,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     var fullPreview by remember{mutableStateOf(false)}
     var poseMode by remember{mutableStateOf(true)}
     var showBones by remember{mutableStateOf(true)}
+    var camera by remember(actor){mutableStateOf(RigPreviewCamera())}
+    var panMode by remember{mutableStateOf(false)}
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     val prefix=actor.name.lowercase()+"/"
     val parts=when(actor){
@@ -60,7 +67,10 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val keys=parts.flatMap{id->listOf(id)+JointCatalog.segments(actor.name.lowercase(),id)}.distinct().map{prefix+it}
     LaunchedEffect(keys){if(selected !in keys)selected=keys.first()}
     val a=draft[selected]?:RigAdjustment()
-    fun set(value:RigAdjustment){draft=draft+(selected to value.bounded())}
+    fun set(value:RigAdjustment){draft=RigEditLocks.change(draft,selected,value)}
+    val weaponEnd=selected.endsWith("_tip")||selected.endsWith("_tail")
+    val manual=!poseMode||weaponEnd
+    val weaponKeys=keys.filter{it.endsWith("_tip")||it.endsWith("_tail")}
     val currentDraft by rememberUpdatedState(draft)
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
         if(uri!=null)scope.launch{
@@ -93,7 +103,30 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         EditorActor.WITCH->images.keys.containsAll(RigCatalog.witch)
     }
     val handles=remember{mutableMapOf<String,RigHandle>()}
+    val bounds=remember{mutableMapOf<String,Rect>()}
+    val alphaBounds=remember(images){images.mapValues{spriteAlphaBounds(it.value)}}
     val virtualW=360f;val virtualH=600f
+    val cameraCenter=Offset(virtualW/2,virtualH/2)
+    fun fitCharacter(){
+        val all=bounds.values.reduceOrNull{a,b->unionRigBounds(a,b)}
+        if(all!=null)camera=RigPreviewCamera.fit(all,virtualW,virtualH)
+    }
+    fun focusPart(){
+        val area=bounds[selected]
+        if(area!=null)camera=RigPreviewCamera.fit(area,virtualW,virtualH,.72f)
+        else handles[selected]?.let{camera=camera.copy(zoom=3f).centerOn(it.center,cameraCenter)}
+    }
+    fun centerCharacter(){
+        val all=bounds.values.reduceOrNull{a,b->unionRigBounds(a,b)}
+        if(all!=null)camera=camera.centerOn(all.center,cameraCenter)
+    }
+    fun zoomBy(multiplier:Float){camera=camera.transform(multiplier,Offset.Zero,cameraCenter,cameraCenter)}
+    val currentCamera by rememberUpdatedState(camera)
+    val currentPanMode by rememberUpdatedState(panMode)
+    val changeCamera by rememberUpdatedState<(Float,Offset,Offset)->Unit>({z,d,at->
+        camera=camera.transform(z,d,at,cameraCenter)
+    })
+    val resetCamera by rememberUpdatedState<()->Unit>({camera=RigPreviewCamera()})
     val kind=if(actor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN
     val rigHeight=ArenaPerspective.enemyHeight(virtualW,virtualH,kind)
     val currentActor by rememberUpdatedState(actor)
@@ -102,14 +135,14 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val updateDrag by rememberUpdatedState<(Offset)->Unit>({delta->
         val key=currentSelected
         val h=handles[key]
-        if(h!=null){
+        if(h!=null&&draft[key]?.locked!=true){
             val factor=if(currentActor==EditorActor.MAGE)virtualW/300f else ArenaPerspective.enemyHeight(virtualW,virtualH,if(currentActor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN)/300f
-            if(currentPoseMode){
+            if(currentPoseMode&&!key.endsWith("_tip")&&!key.endsWith("_tail")){
                 draft=RigPoseEditing.drag(draft,key,handles,delta,factor)
             }else{
                 val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor
                 val old=draft[key]?:RigAdjustment()
-                draft=draft+(key to old.copy(dx=old.dx+d.x,dy=old.dy+d.y).bounded())
+                draft=RigEditLocks.change(draft,key,old.copy(dx=old.dx+d.x,dy=old.dy+d.y))
             }
         }
     })
@@ -126,7 +159,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Конструктор",color=Gold,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                    TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Увеличить",fontSize=11.sp)}
+                    TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Большое окно",fontSize=11.sp)}
                     TextButton(onClick=onClose){Text("Закрыть",fontSize=11.sp)}
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -149,20 +182,79 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     FilterChip(selected=!poseMode,onClick={poseMode=false},label={Text("Крепления",fontSize=11.sp)})
                     FilterChip(selected=showBones,onClick={showBones=!showBones},label={Text("Кости",fontSize=11.sp)})
                 }
-                if(fullPreview)EditorChoice("Деталь",selected,keys){selected=it}
+                EditorChoice("Деталь",selected,keys){selected=it}
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    OutlinedButton(onClick={zoomBy(1f/1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("−")}
+                    TextButton(onClick={camera=RigPreviewCamera()},contentPadding=PaddingValues(3.dp)){Text("${(camera.zoom*100).roundToInt()}%",fontSize=12.sp)}
+                    OutlinedButton(onClick={zoomBy(1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("+")}
+                    TextButton(onClick={fitCharacter()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Вписать",fontSize=11.sp)}
+                    TextButton(onClick={centerCharacter()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Центр",fontSize=11.sp)}
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
+                    FilterChip(selected=panMode,onClick={panMode=!panMode},label={Text(if(panMode)"Сдвиг вида" else "Двигать деталь",fontSize=11.sp)})
+                    OutlinedButton(onClick={focusPart()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Фокус на детали",fontSize=11.sp)}
+                }
+                Button(onClick={draft=RigEditLocks.toggle(draft,selected);message=if(draft[selected]?.locked==true)"Деталь зафиксирована. Сохрани карту для применения." else "Деталь разблокирована."},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(6.dp)){
+                    Text(if(a.locked)"Разблокировать деталь" else "Зафиксировать деталь",fontSize=12.sp)
+                }
+                if(weaponKeys.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    val allLocked=weaponKeys.all{draft[it]?.locked==true}
+                    OutlinedButton(onClick={draft=RigEditLocks.setAll(draft,weaponKeys,!allLocked);message=if(allLocked)"Окончания разблокированы" else "Окончания оружия зафиксированы"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text(if(allLocked)"Разблокировать оружие" else "Зафиксировать оружие",fontSize=11.sp)}
+                }
                 if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
                 Canvas(Modifier.fillMaxWidth().height(if(fullPreview)480.dp else 280.dp).clipToBounds().background(Color(0xFF151322),RoundedCornerShape(8.dp))
                     .border(1.dp,Gold.copy(alpha=.65f),RoundedCornerShape(8.dp))
                     .pointerInput(Unit){
-                        detectDragGestures{change,amount->
-                            change.consume()
-                            val fit=min(size.width/virtualW,size.height/virtualH)
-                            if(fit>0)updateDrag(amount/fit)
+                        var lastTap=-1000L
+                        var lastPosition=Offset.Zero
+                        awaitEachGesture{
+                            val down=awaitFirstDown(requireUnconsumed=false)
+                            var moved=false
+                            var multi=false
+                            var accumulated=Offset.Zero
+                            var active=true
+                            while(active){
+                                val event=awaitPointerEvent()
+                                if(event.changes.any{it.isConsumed})break
+                                val count=event.changes.count{it.pressed&&it.previousPressed}
+                                val fit=min(size.width/virtualW,size.height/virtualH)
+                                if(fit<=0f)break
+                                val origin=Offset((size.width-virtualW*fit)/2,(size.height-virtualH*fit)/2)
+                                if(event.changes.count{it.pressed}>1){multi=true;moved=true}
+                                val delta=event.calculatePan()
+                                if(count>=2){
+                                    val centroid=event.calculateCentroid(useCurrent=false)
+                                    if(centroid.x.isFinite()&&centroid.y.isFinite()){
+                                        changeCamera(event.calculateZoom(),delta/fit,(centroid-origin)/fit)
+                                    }
+                                    event.changes.forEach{it.consume()}
+                                }else if(count==1&&!multi){
+                                    accumulated+=delta
+                                    if(moved||accumulated.getDistance()>viewConfiguration.touchSlop){
+                                        val step=if(moved)delta else accumulated
+                                        moved=true
+                                        if(currentPanMode)changeCamera(1f,step/fit,cameraCenter)
+                                        else updateDrag(step/(fit*currentCamera.zoom))
+                                        event.changes.forEach{it.consume()}
+                                    }
+                                }else if(multi){
+                                    event.changes.forEach{it.consume()}
+                                }
+                                active=event.changes.any{it.pressed}
+                                if(!active&&!moved){
+                                    val up=event.changes.firstOrNull{it.id==down.id}?:down
+                                    if(up.uptimeMillis-down.uptimeMillis<300L){
+                                        if(up.uptimeMillis-lastTap in 1..350 && (down.position-lastPosition).getDistance()<viewConfiguration.touchSlop*3f){
+                                            resetCamera();lastTap=-1000L;up.consume()
+                                        }else{lastTap=up.uptimeMillis;lastPosition=down.position}
+                                    }
+                                }
+                            }
                         }
                     }){
                     val fit=min(size.width/virtualW,size.height/virtualH)
                     val origin=Offset((size.width-virtualW*fit)/2,(size.height-virtualH*fit)/2)
-                    handles.clear()
+                    handles.clear();bounds.clear()
                     withTransform({translate(origin.x,origin.y);scale(fit,fit,Offset.Zero)}){
                         drawRect(Night,size=androidx.compose.ui.geometry.Size(virtualW,virtualH))
                         backdrop?.let{
@@ -170,7 +262,18 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         }
                         for(i in 1..5)drawLine(Color.White.copy(alpha=.10f),Offset(virtualW*i/6,0f),Offset(virtualW*i/6,virtualH),1f)
                         for(i in 1..9)drawLine(Color.White.copy(alpha=.10f),Offset(0f,virtualH*i/10),Offset(virtualW,virtualH*i/10),1f)
-                        val cal=RigCalibration(draft){handles[it.key]=it}
+                        // Background and grid are outside the character camera transform.
+                        withTransform({
+                            translate(cameraCenter.x+camera.pan.x,cameraCenter.y+camera.pan.y)
+                            scale(camera.zoom,camera.zoom,Offset.Zero)
+                            translate(-cameraCenter.x,-cameraCenter.y)
+                        }){
+                        val cal=RigCalibration(draft,observePart={key,part,world->
+                            alphaBounds[part.id]?.let{alpha->
+                                val area=renderedRigBounds(part,images,alpha,world)
+                                bounds[key]=unionRigBounds(bounds[key],area)
+                            }
+                        }){handles[it.key]=it}
                         val anchor=when(actor){
                             EditorActor.MAGE->drawMageRig(images,virtualW,virtualH,pose,selectedStaff,selectedHand,cal){hand->
                                 if(motion==PreviewMotion.GUARD)drawFrontWard(heroFrontWard(virtualW,virtualH,hand),Color(0xFF64E5FF),frontalOpacity(phase),phase*2f,growth=frontalGrowth(phase))
@@ -187,7 +290,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                             if(parent!=null)drawLine(Color(0xFF63DFD4).copy(alpha=.62f),parent.center,h.center,1.6f)
                         }
                         handles.values.forEach{h->
-                            val color=if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
+                            val color=if(draft[h.key]?.locked==true)Color(0xFF80D6A4) else if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
                             drawCircle(color,if(h.key==selected)7f else 3f,h.center,style=Stroke(1.5f))
                             if(h.key==selected){drawLine(color,h.center-Offset(11f,0f),h.center+Offset(11f,0f),1f);drawLine(color,h.center-Offset(0f,11f),h.center+Offset(0f,11f),1f)}
                         }
@@ -195,8 +298,10 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                             drawCircle(Color(0xFFFF8C51),5f,it.cast,style=Stroke(2f))
                             drawCircle(Color(0xFF65D9FF),5f,it.ward,style=Stroke(2f))
                         }
+                        }
                     }
                 }
+                Text("Два пальца — масштаб и сдвиг. Двойное касание — 100%. Зелёный шарнир — зафиксирован.",fontSize=10.sp,color=Gold)
                 Text(if(poseMode)"Поза: потяни кисть или стопу — локоть или колено согнутся, длина костей сохранится." else "Крепления: настрой положение и размер спрайта. Дочерние детали следуют за родителем.",fontSize=11.sp,color=Gold)
                 Text("Золото — выбранный шарнир · бирюзовый — связь костей",fontSize=10.sp,color=Gold)
                 Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -214,14 +319,15 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it+"_tip"}
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
                     }
-                    EditorChoice("Деталь",selected,keys){selected=it}
+                    if(a.locked)Text("Деталь зафиксирована. Для изменения сначала разблокируй.",fontSize=12.sp,color=Gold)
+                    if(!a.locked){
                     Text("План отрисовки",fontSize=12.sp,color=Gold)
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         listOf(-1 to "Задний",0 to "Обычный",1 to "Передний").forEach{(z,label)->
                             FilterChip(selected=(if(a.layer==0&&a.front)1 else a.layer)==z,onClick={set(a.copy(layer=z,front=z==1))},label={Text(label,fontSize=11.sp)},modifier=Modifier.weight(1f))
                         }
                     }
-                    if(!poseMode){
+                    if(manual){
                     Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                         Text("Точная настройка",fontSize=11.sp,color=Gold,modifier=Modifier.weight(1f))
                         listOf("←" to Offset(-1f,0f),"↑" to Offset(0f,-1f),"↓" to Offset(0f,1f),"→" to Offset(1f,0f)).forEach{(label,d)->
@@ -233,7 +339,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     EditSlider("Размер",a.scale,.35f..2.5f){set(a.copy(scale=it))}
                     }
                     EditSlider("Угол",a.angle,-180f..180f){set(a.copy(angle=it))}
-                    if(!poseMode){
+                    if(manual){
                     EditSlider("Центр вращения X",a.pivotX,-1f..1f){set(a.copy(pivotX=it))}
                     EditSlider("Центр вращения Y",a.pivotY,-1f..1f){set(a.copy(pivotY=it))}
                     if(!selected.endsWith("_fingers")){
@@ -247,7 +353,8 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     }
                     Row{
                         TextButton(onClick={draft=draft-selected}){Text("Сброс детали",fontSize=11.sp)}
-                        TextButton(onClick={confirmReset=true}){Text("Сброс всего",fontSize=11.sp)}
+                        TextButton(onClick={confirmReset=true}){Text("Сброс незакреплённых",fontSize=11.sp)}
+                    }
                     }
                 }
                 HorizontalDivider(color=Gold.copy(alpha=.4f))
@@ -258,7 +365,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 Spacer(Modifier.height(8.dp))
         }
     }
-    if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить все настройки?")},text={Text("Все правки в редакторе будут удалены. Сохранённая карта изменится только после применения.")},confirmButton={TextButton(onClick={draft=emptyMap();confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
+    if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить незакреплённые настройки?")},text={Text("Зафиксированные детали сохранятся. Карта изменится только после применения.")},confirmButton={TextButton(onClick={draft=RigEditLocks.resetUnlocked(draft);confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
 }
 
 private fun partLabel(id:String):String {
