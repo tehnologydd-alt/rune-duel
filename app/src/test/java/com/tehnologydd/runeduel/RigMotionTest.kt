@@ -21,4 +21,23 @@ class RigMotionTest {
         val p=RigMotion.pose(0f,1f,true,true,false)
         assertEquals(0f,p.anticipation,.001f);assertEquals(0f,p.release,.001f);assertEquals(0f,p.recoil,.001f)
     }
+    @Test fun socketRotationPreservesDistanceFromJoint(){
+        val pivot=androidx.compose.ui.geometry.Offset(10f,20f)
+        val point=androidx.compose.ui.geometry.Offset(30f,20f)
+        val rotated=rotatePoint(point,pivot,90f)
+        assertEquals(10f,rotated.x,.001f)
+        assertEquals(40f,rotated.y,.001f)
+        val restored=rotatePoint(rotated,pivot,-90f)
+        assertEquals(point.x,restored.x,.001f)
+        assertEquals(point.y,restored.y,.001f)
+    }
+    @Test fun releaseAndRecoilTimingMatchesVisualImpact(){
+        val charge=RigMotion.pose(0f,.15f,true,false,false)
+        val flight=RigMotion.pose(0f,.40f,true,false,false)
+        val hit=RigMotion.pose(0f,.68f,false,true,false)
+        assertTrue(charge.anticipation>0f)
+        assertTrue(flight.release>0f)
+        assertTrue(hit.recoil>0f)
+        assertEquals(0f,RigMotion.pose(0f,.40f,false,true,false).recoil,.001f)
+    }
 }
