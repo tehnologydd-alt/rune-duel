@@ -41,7 +41,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     var actor by remember{mutableStateOf(EditorActor.MAGE)}
     var selectedStaff by remember{mutableStateOf(appearance.staff)}
     var selectedHand by remember{mutableStateOf(appearance.hand)}
-    var selected by remember{mutableStateOf("mage/"+appearance.staff)}
+    var selected by remember{mutableStateOf("mage/"+appearance.staff+"_tip")}
     var motion by remember{mutableStateOf(PreviewMotion.IDLE)}
     var phase by remember{mutableFloatStateOf(.5f)}
     var playing by remember{mutableStateOf(false)}
@@ -53,7 +53,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     val prefix=actor.name.lowercase()+"/"
     val parts=when(actor){
-        EditorActor.MAGE->listOf(selectedStaff,grip,selectedHand,grip+"_fingers")
+        EditorActor.MAGE->listOf(grip,selectedHand,selectedStaff+"_tip",selectedStaff+"_tail")
         EditorActor.GUARDIAN->listOf("head_idle","torso_front","arm_01","arm_03","leg_front_left","leg_front_right","hammer","shield","arm_01_fingers")
         EditorActor.WITCH->listOf("head_idle","hood_01","torso_02","robe_01","cloak_01","arm_01","arm_02","staff_ice","arm_01_fingers")
     }
@@ -211,7 +211,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 }
                 if(!fullPreview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     if(actor==EditorActor.MAGE){
-                        EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it}
+                        EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it+"_tip"}
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
                     }
                     EditorChoice("Деталь",selected,keys){selected=it}
@@ -267,8 +267,8 @@ private fun partLabel(id:String):String {
         key.endsWith("_lower")->if(key.startsWith("leg_"))"Голень · " else "Предплечье · "
         key.endsWith("_hand")->if(key.startsWith("leg_"))"Стопа · " else "Кисть · "
         key.endsWith("_grip")->"Держак · "
-        key.endsWith("_tip")->"Верх оружия · "
-        key.endsWith("_tail")->"Низ древка · "
+        key.endsWith("_tip")->"Верхняя половина · "
+        key.endsWith("_tail")->"Нижняя половина · "
         else->null
     }
     if(label!=null)return label+partLabel(key.substringBeforeLast('_'))
