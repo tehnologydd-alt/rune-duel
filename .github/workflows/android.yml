@@ -23,8 +23,62 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Upload developer-only APK for pull requests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
         with:
-          name: rune-duel-debug
+          name: rune-duel-debug-test-only
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Build release APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Sign release with permanent Rune Duel certificate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          RUNE_DUEL_SIGNING: ${{ secrets.RUNE_DUEL_SIGNING }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib, re, subprocess, tempfile
+          raw = os.environ.pop("RUNE_DUEL_SIGNING", "")
+          if not raw.strip():
+              raise SystemExit("Missing repository secret RUNE_DUEL_SIGNING. Add the signing bundle before releasing an APK.")
+          try:
+              data = json.loads(raw)
+              password = data["password"]
+              binary = base64.b64decode(data["keystore_b64"], validate=True)
+              if not isinstance(password, str) or not password or "\n" in password or "\r" in password:
+                  raise ValueError()
+          except Exception:
+              raise SystemExit("Invalid RUNE_DUEL_SIGNING bundle")
+          print("::add-mask::" + password, flush=True)
+          print("::add-mask::" + data["keystore_b64"], flush=True)
+          env = dict(os.environ, RD_SIGN_PASSWORD=password)
+          sdk = pathlib.Path(os.environ["ANDROID_HOME"]) / "build-tools" / "35.0.0"
+          src = pathlib.Path("app/build/outputs/apk/release/app-release-unsigned.apk")
+          output = pathlib.Path("dist/RuneDuel.apk")
+          output.parent.mkdir(exist_ok=True)
+          expected = "09a56d670db4dbffd0dacb7db598493165571f49a7fc8b7a215b054225240235"
+          with tempfile.TemporaryDirectory() as tmp:
+              store = pathlib.Path(tmp) / "rune-duel.p12"
+              store.write_bytes(binary)
+              store.chmod(0o600)
+              aligned = pathlib.Path(tmp) / "aligned.apk"
+              subprocess.run([str(sdk / "zipalign"), "-P", "16", "-f", "4", str(src), str(aligned)], check=True)
+              subprocess.run([str(sdk / "apksigner"), "sign", "--ks", str(store), "--ks-type", "PKCS12",
+                              "--ks-key-alias", "rune-duel", "--ks-pass", "env:RD_SIGN_PASSWORD",
+                              "--key-pass", "env:RD_SIGN_PASSWORD", "--out", str(output), str(aligned)], env=env, check=True)
+              report = subprocess.check_output([str(sdk / "apksigner"), "verify", "--verbose", "--print-certs", str(output)], text=True)
+              matches = re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]+)", report)
+              if [m.lower() for m in matches] != [expected]:
+                  output.unlink(missing_ok=True)
+                  raise SystemExit("Signing certificate mismatch. Release blocked.")
+              print(report)
+          PY
+      - name: Upload permanently signed APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rune-duel-signed
+          path: dist/RuneDuel.apk
           if-no-files-found: error
