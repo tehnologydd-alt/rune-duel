@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal data class RigAdjustment(
     val dx:Float=0f,val dy:Float=0f,val scale:Float=1f,val angle:Float=0f,
     val pivotX:Float=0f,val pivotY:Float=0f,val flip:Boolean=false,
-    val socketX:Float=0f,val socketY:Float=0f,val front:Boolean=false,val layer:Int=0
+    val socketX:Float=0f,val socketY:Float=0f,val front:Boolean=false,val layer:Int=0,val locked:Boolean=false
 ) {
     fun bounded()=copy(dx=dx.coerceIn(-150f,150f),dy=dy.coerceIn(-150f,150f),
         scale=scale.coerceIn(.35f,2.5f),angle=angle.coerceIn(-180f,180f),
@@ -18,7 +18,7 @@ internal data class RigAdjustment(
 internal typealias RigProfile = Map<String,RigAdjustment>
 internal val LocalRigProfile=compositionLocalOf<RigProfile>{emptyMap()}
 internal data class RigHandle(val key:String,val center:Offset,val unit:Float,val axes:Float)
-internal class RigCalibration(val profile:RigProfile=emptyMap(),val observe:(RigHandle)->Unit={}) {
+internal class RigCalibration(val profile:RigProfile=emptyMap(),val observePart:((String,RigPart,(Offset)->Offset)->Unit)?=null,val observe:(RigHandle)->Unit={}) {
     fun adjust(key:String,part:RigPart,unit:Float=1f,parentAngle:Float=0f,world:(Offset)->Offset={it},worldAngle:Float=0f):RigPart {
         val a=profile[key]?:RigAdjustment()
         val delta=rotatePoint(Offset(a.dx*unit,a.dy*unit),Offset.Zero,parentAngle)
@@ -46,7 +46,7 @@ internal object RigProfiles {
             parts.put(key,JSONObject().put("dx",v.dx.toDouble()).put("dy",v.dy.toDouble())
                 .put("scale",v.scale.toDouble()).put("angle",v.angle.toDouble())
                 .put("pivotX",v.pivotX.toDouble()).put("pivotY",v.pivotY.toDouble())
-                .put("flip",v.flip).put("socketX",v.socketX.toDouble()).put("socketY",v.socketY.toDouble()).put("front",v.front).put("layer",v.layer))
+                .put("flip",v.flip).put("socketX",v.socketX.toDouble()).put("socketY",v.socketY.toDouble()).put("front",v.front).put("layer",v.layer).put("locked",v.locked))
         }
         return JSONObject().put("format",FORMAT).put("parts",parts).toString(2)
     }
@@ -66,7 +66,7 @@ internal object RigProfiles {
             }
             RigAdjustment(number("dx",0f),number("dy",0f),number("scale",1f),number("angle",0f),
                 number("pivotX",0f),number("pivotY",0f),o.optBoolean("flip"),
-                number("socketX",0f),number("socketY",0f),o.optBoolean("front"),o.optInt("layer",if(o.optBoolean("front"))1 else 0)).bounded()
+                number("socketX",0f),number("socketY",0f),o.optBoolean("front"),o.optInt("layer",if(o.optBoolean("front"))1 else 0),o.optBoolean("locked")).bounded()
         }
     }
     fun load(context:Context):RigProfile {
