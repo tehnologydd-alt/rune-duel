@@ -147,14 +147,14 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     val gripH=min(height*.34f,width*.45f)
     val staffH=min(height*.78f,width*1.35f)
     val angle=pose.sway*1.15f-pose.release*5f+pose.recoil*3f
-    val grip=RigPart(gripId,width*.86f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.66f,.97f,angle)
+    val grip=RigPart(gripId,width*.91f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true)
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
     val gripPoint=grip.socket(images,if(gripId=="grip_hand_gold").78f else .80f,.26f)
     part(images,RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.64f,angle),alpha)
     part(images,grip,alpha)
-    val hand=RigPart(handId,width*.15f,height+height*.025f-rise,width*.47f,handH,.30f,.95f,
+    val hand=RigPart(handId,width*.12f,height+height*.025f-rise,width*.47f,handH,.30f,.95f,
         -pose.sway*1.4f-pose.release*7+pose.anticipation*4)
     part(images,hand,alpha)
     // Same transform for palm and the emission point: they cannot drift apart.
-    return hand.socket(images,.70f,.29f)
+    return hand.socket(images,.65f,.37f)
 }
