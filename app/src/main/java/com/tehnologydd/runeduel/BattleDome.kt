@@ -142,10 +142,10 @@ internal fun frontalOpacity(phase:Float):Float {
  * Both horizontal edges have the same projected arc: no taper, cap or rear wall.
  * u is the angular coordinate (-1..1); v is height above the ground (0..1).
  */
-internal data class FrontWard(val base:Offset,val halfWidth:Float,val height:Float,val depth:Float){
+internal data class FrontWard(val base:Offset,val halfWidth:Float,val height:Float,val depth:Float,val topDepth:Float=depth){
     fun point(u:Float,v:Float):Offset {
         val angle=u.coerceIn(-1f,1f)*1.12f
-        return base+Offset(halfWidth*sin(angle)/sin(1.12f),depth*(cos(angle)-cos(1.12f))/(1f-cos(1.12f))-height*v)
+        return base+Offset(halfWidth*sin(angle)/sin(1.12f),(depth+(topDepth-depth)*v)*(cos(angle)-cos(1.12f))/(1f-cos(1.12f))-height*v)
     }
     val contact get()=point(0f,.54f)
     fun arc(v:Float,start:Float=-1f,end:Float=1f):Path=Path().apply{
@@ -159,10 +159,12 @@ internal data class FrontWard(val base:Offset,val halfWidth:Float,val height:Flo
         close()
     }
 }
-internal fun heroFrontWard(w:Float,h:Float,hand:Offset):FrontWard {
-    // First person: the wall is on the visible floor ahead of the player,
-    // and the top extends above the viewpoint, without following the hand in Y.
-    return FrontWard(Offset(w*.5f,h*.91f),w*.43f,h*.64f,-h*.038f)
+internal fun heroFrontWard(w:Float,h:Float,hand:Offset,neckY:Float=h*.40f):FrontWard {
+    // Approved water wall: full width, floor anchored, middle of crest at neck level.
+    val baseY=h*.89f
+    val crest=neckY.coerceIn(h*.24f,h*.51f)
+    val topCurve=h*.024f
+    return FrontWard(Offset(w*.5f,baseY),w*.485f,baseY-crest+topCurve,-h*.012f,topCurve)
 }
 internal fun enemyFrontWard(feet:Offset,height:Float,hand:Offset,w:Float):FrontWard {
     val rx=min(w*.43f,height*.68f)
@@ -187,62 +189,90 @@ internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,tim
     val unit=(r*.014f).coerceAtLeast(.8f)
     val pi=PI.toFloat()
 
-    // A translucent wall made from overlapping vertical light volumes.
-    // There is deliberately no silhouette clipping, top arc or side stroke.
-    for(i in 0..36){
-        val u=-1f+2f*i/36f
-        val fade=curtainSideFade(u)
-        if(fade<=.001f)continue
-        val low=ward.point(u,0f)
-        val variation=.86f+.14f*sin(time*2.1f+i*.73f)
-        val high=ward.point(u,g*variation)
-        val width=r*(.075f+.026f*(.5f+.5f*sin(i*2.4f+time)))
-        val glow=.035f*a*fade
-        val brush=Brush.verticalGradient(
-            0f to Color.Transparent,.22f to tint.copy(alpha=glow*.35f),
-            .60f to tint.copy(alpha=glow),1f to tint.copy(alpha=glow*1.35f),
-            startY=high.y,endY=low.y)
-        drawLine(brush,low,high,width,cap=StrokeCap.Round)
-    }
-
-    // Uneven, upward shimmering rays, tapering into transparent air.
-    repeat(24){i->
-        val u=-.96f+1.92f*i/23f
-        val side=curtainSideFade(u)
-        val pulse=.35f+.65f*(.5f+.5f*sin(time*3.7f+i*2.39f))
-        val length=g*(.65f+.35f*(.5f+.5f*sin(i*1.77f+time*1.4f)))
-        val low=ward.point(u,0f)
-        val high=ward.point(u,length)
-        val strength=a*side*pulse
-        if(strength>.001f){
-            val ray=Brush.verticalGradient(
-                0f to Color.Transparent,.20f to tint.copy(alpha=.035f*strength),
-                .55f to tint.copy(alpha=.19f*strength),
-                1f to tint.copy(alpha=.38f*strength),startY=high.y,endY=low.y)
-            val wide=unit*(3f+i%3)
-            drawLine(ray,low,high,wide,cap=StrokeCap.Round)
-            drawLine(ray,low,high,unit*.65f,cap=StrokeCap.Round)
+    // A single continuous water-like membrane, never separate vertical strips.
+    val shape=ward.outline(g)
+    val water=Color(0xFF20C5E5)
+    val tone=lerp(tint,water,.42f)
+    val bottom=ward.point(0f,0f).y
+    val top=ward.point(0f,g).y
+    val extent=(bottom-top).coerceAtLeast(1f)
+    clipPath(shape){
+        drawPath(shape,Brush.verticalGradient(
+            0f to tone.copy(alpha=.045f*a),.11f to tone.copy(alpha=.17f*a),
+            .34f to tone.copy(alpha=.23f*a),.72f to tone.copy(alpha=.25f*a),
+            .94f to tone.copy(alpha=.32f*a),1f to tone.copy(alpha=.48f*a),
+            startY=top,endY=bottom))
+        drawPath(shape,Brush.horizontalGradient(
+            0f to tint.copy(alpha=.27f*a),.08f to tint.copy(alpha=.08f*a),
+            .26f to Color.Transparent,.74f to Color.Transparent,
+            .92f to tint.copy(alpha=.08f*a),1f to tint.copy(alpha=.27f*a),
+            startX=ward.base.x-r,endX=ward.base.x+r))
+        // Broad, smoothly curved streams of refraction. Asymmetric, moving,
+        // with diffuse falloff and no lattice or rigid parallel lines.
+        repeat(9){i->
+            val phase=time*.19f+i*1.73f
+            val band=((i*.143f+time*.043f)%1f)*g
+            val wave=Path().apply{
+                for(j in 0..48){
+                    val u=-1f+2f*j/48f
+                    val v=band+g*(.095f*sin(u*3.4f+phase)+.043f*sin(u*6.8f-phase*.63f))
+                    val q=ward.point(u,v)
+                    if(j==0)moveTo(q.x,q.y) else lineTo(q.x,q.y)
+                }
+            }
+            val flicker=.55f+.45f*sin(time*1.8f+i*2.2f)
+            val glow=(.025f+.035f*flicker)*a
+            drawPath(wave,tint.copy(alpha=glow),style=Stroke(unit*10,cap=StrokeCap.Round))
+            drawPath(wave,tone.copy(alpha=glow*1.8f),style=Stroke(unit*3.6f,cap=StrokeCap.Round))
+            drawPath(wave,Color.White.copy(alpha=glow*.95f),style=Stroke(unit*.7f,cap=StrokeCap.Round))
+        }
+        repeat(16){i->
+            val u=sin(i*2.39f+time*.23f)*.96f
+            val v=((i*.618034f+time*.035f)%1f)*g
+            val q=ward.point(u,v)
+            val radius=r*(.13f+i%3*.06f)
+            val pulse=.4f+.6f*(.5f+.5f*sin(time*2.3f+i))
+            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.13f*a*pulse),Color.Transparent),q,radius),radius,q)
+        }
+        repeat(34){i->
+            val u=sin(i*2.399f+time*.075f)*.97f
+            val v=((i*.618034f+time*.052f)%1f)*g
+            val q=ward.point(u,v)
+            val pulse=.3f+.7f*(.5f+.5f*sin(time*4f+i*2f))
+            drawCircle(Color.White.copy(alpha=.36f*a*pulse),unit*(.25f+i%3*.13f),q)
         }
     }
-
-    // The only anchored edge is the open arc on the stone floor, fading at its ends.
-    for(i in 0..23){
-        val u=-1f+2f*i/24f
-        val next=-1f+2f*(i+1)/24f
-        val light=curtainSideFade((u+next)*.5f)*a
-        val path=ward.arc(0f,u,next)
-        drawPath(path,tint.copy(alpha=.065f*light),style=Stroke(unit*10,cap=StrokeCap.Round))
-        drawPath(path,tint.copy(alpha=.26f*light),style=Stroke(unit*1.7f,cap=StrokeCap.Round))
+    // Full-width luminous floor contact, continuous side edges.
+    val floor=ward.arc(0f)
+    for(side in listOf(-1f,1f)){
+        val low=ward.point(side,0f);val high=ward.point(side,g)
+        val edge=Brush.verticalGradient(0f to tint.copy(alpha=.12f*a),
+            .24f to tint.copy(alpha=.55f*a),1f to tint.copy(alpha=.96f*a),
+            startY=high.y,endY=low.y)
+        drawLine(tint.copy(alpha=.08f*a),low,high,unit*14,cap=StrokeCap.Round)
+        drawLine(edge,low,high,unit*3.8f,cap=StrokeCap.Round)
+        drawLine(edge,low,high,unit*.9f,cap=StrokeCap.Round)
     }
-    repeat(30){i->
-        val u=sin(i*2.399f)*.98f
-        val t=(i*.618034f+time*(.12f+i%3*.035f))%1f
-        val p=ward.point(u,t*g)
-        val fade=curtainSideFade(u)*curtainTopFade(t)*sin(t*pi).coerceAtLeast(0f)*a
-        val shimmer=.4f+.6f*(.5f+.5f*sin(time*4f+i*2f))
-        val glow=unit*(3f+i%3*2f)
-        drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=fade*.42f*shimmer),Color.Transparent),p,glow),glow,p)
-        drawCircle(Color.White.copy(alpha=fade*.65f*shimmer),unit*.55f,p)
+    drawPath(floor,tint.copy(alpha=.12f*a),style=Stroke(unit*17,cap=StrokeCap.Round))
+    drawPath(floor,tint.copy(alpha=.36f*a),style=Stroke(unit*5,cap=StrokeCap.Round))
+    drawPath(floor,Color.White.copy(alpha=.77f*a),style=Stroke(unit*1.15f,cap=StrokeCap.Round))
+
+    // Short, tapered rays emerge only from the water crest, never from the floor.
+    val crest=ward.arc(g)
+    drawPath(crest,tint.copy(alpha=.10f*a),style=Stroke(unit*11,cap=StrokeCap.Round))
+    drawPath(crest,tint.copy(alpha=.23f*a),style=Stroke(unit*2.2f,cap=StrokeCap.Round))
+    repeat(25){i->
+        val u=-1f+2f*i/24f
+        val pulse=.45f+.55f*(.5f+.5f*sin(time*3.7f+i*2.39f))
+        val low=ward.point(u,g)
+        val length=extent*(.045f+.12f*pulse)
+        val high=low+Offset(sin(time*1.7f+i*1.4f)*unit*3.5f,-length)
+        val ray=Brush.verticalGradient(0f to Color.Transparent,
+            .48f to tint.copy(alpha=.055f*a*pulse),1f to tint.copy(alpha=.62f*a*pulse),
+            startY=high.y,endY=low.y)
+        drawLine(ray,low,high,unit*4.5f,cap=StrokeCap.Round)
+        drawLine(ray,low,high,unit*.7f,cap=StrokeCap.Round)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=.65f*a*pulse),tint.copy(alpha=.18f*a*pulse),Color.Transparent),low,unit*5),unit*5,low)
     }
 
     // Keep the approved contact flash, expanding ripple and sparks intact.
