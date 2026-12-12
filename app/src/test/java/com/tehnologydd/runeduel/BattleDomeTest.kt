@@ -60,10 +60,15 @@ class BattleDomeTest {
         assertTrue(d.halfWidth*2<360f)
         for(u in listOf(-1f,-.5f,0f,.5f,1f)){
             assertEquals(d.point(u,0f).x,d.point(u,1f).x,.001f)
-            assertEquals(d.height,d.point(u,0f).y-d.point(u,1f).y,.001f)
+            assertTrue(d.point(u,0f).y-d.point(u,1f).y>0f)
         }
         assertTrue(d.point(0f,0f).y<d.point(1f,0f).y)
         assertEquals(d.point(0f,.54f),d.contact)
+        assertEquals(800f*.40f,d.point(0f,1f).y,.001f)
+        assertTrue(d.halfWidth*2>360f*.96f)
+        val neck=heroFrontWard(360f,800f,Offset(120f,560f),340f)
+        assertEquals(340f,neck.point(0f,1f).y,.001f)
+        assertTrue(neck.point(0f,1f).y>neck.point(1f,1f).y)
         val raised=heroFrontWard(360f,800f,Offset(180f,490f))
         assertEquals(d.base,raised.base)
     }
