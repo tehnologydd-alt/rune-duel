@@ -183,7 +183,7 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
             SpellVisual.EMBERS->{
                 repeat(7){i->
                     val t=(f-i*.035f*sin(f*pi)).coerceIn(0f,1f)
-                    val q=from+(target-from)*t+n*sin(t*pi)*(i-3)*12f*u
+                    val q=from+(target-from)*t+n*(sin(t*pi)*(i-3)*12f*u)
                     fireCore(q,d,(8f+i%3*2f)*u*depth,pal,time+i,.85f){pt,r,a->projectile(pt,r,a,angle)}
                 }
             }
@@ -197,7 +197,7 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
                     glow(q,r*1.7f,pal.light,.32f)
                     crystal(q,d,r,pal,.94f)
                     for(j in 1..5){
-                        val tail=q-d*r*j*.47f+n*sin(j+i+time*5f)*r*.21f
+                        val tail=q-d*(r*j*.47f)+n*sin(j+i+time*5f)*r*.21f
                         glow(tail,r*.50f,pal.light,.15f*(6-j)/5f)
                     }
                 }
@@ -247,7 +247,7 @@ internal fun DrawScope.drawHostileMagic(e:BattleEffect,enemy:EnemyKind,from:Offs
             SpellVisual.FIREBALL->{
                 for(i in 1..15){
                     val t=(f-i*.018f).coerceAtLeast(0f)
-                    val q=from+(target-from)*t+n*sin(time*10f+i*2f)*u*i*.85f
+                    val q=from+(target-from)*t+n*(sin(time*10f+i*2f)*u*i*.85f)
                     glow(q,(18f-i*.7f)*u*depth,pal.dark,.18f*(1f-i/18f))
                     glow(q,5f*u*depth,pal.light,.3f*(1f-i/18f))
                 }
