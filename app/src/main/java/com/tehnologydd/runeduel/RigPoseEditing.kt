@@ -15,7 +15,7 @@ internal object RigPoseEditing {
             name.endsWith("_fingers")->candidate(name.removeSuffix("_fingers")+"_hand")?:candidate(name.removeSuffix("_fingers"))
             name.endsWith("_hand")->candidate(name.removeSuffix("_hand")+"_lower")
             name.endsWith("_lower")->candidate(name.removeSuffix("_lower"))
-            name.endsWith("_tip")||name.endsWith("_tail")->candidate(name.substringBeforeLast('_')+"_grip")
+            name.endsWith("_tip")||name.endsWith("_tail")->if(actor=="mage")keys.firstOrNull{it.startsWith("mage/grip_hand_")&&!it.endsWith("_fingers")&&!it.endsWith("_lower")&&!it.endsWith("_hand")} else candidate(name.substringBeforeLast('_'))
             name.endsWith("_grip")->candidate(name.removeSuffix("_grip"))
             name=="hood_front"->candidate("hood_01")
             name=="hood_01"->candidate("head_idle")
