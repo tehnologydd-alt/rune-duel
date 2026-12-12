@@ -39,11 +39,14 @@ internal object JointCatalog {
     fun weapon(id:String)=id.startsWith("staff_")||id=="hammer"
     fun gripY(id:String)=if(id=="hammer").70f else .61f
     fun gripBand(id:String)=if(id=="hammer").075f else .055f
+    const val HERO_GRIP_TOP=.12f
+    const val HERO_GRIP_BOTTOM=.42f
+    fun heroGripX(id:String)=if(id=="grip_hand_gold").735f else .755f
     fun segments(actor:String,id:String):List<String> = when{
         actor=="mage"&&id.startsWith("grip_hand_")->emptyList()
         actor=="witch"&&id=="hood_01"->listOf("hood_front")
         spec(actor,id)!=null->listOf(id+"_lower",id+"_hand")
-        weapon(id)->listOf(id+"_grip",id+"_tip",id+"_tail")
+        weapon(id)->listOf(id+"_tip",id+"_tail")
         else->emptyList()
     }
 }
