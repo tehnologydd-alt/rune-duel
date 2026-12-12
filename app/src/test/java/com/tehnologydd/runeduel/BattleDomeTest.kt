@@ -28,6 +28,15 @@ class BattleDomeTest {
             assertTrue(d.apex.y<feet.y-height)
         }
     }
+    @Test fun onlyHumanoidsShrink(){
+        val w=360f;val h=600f
+        val previous=minOf(h*.40f,w*.67f)
+        assertEquals(previous,ArenaPerspective.rigHeight(w,h,true),.001f)
+        assertEquals(previous*.82f,ArenaPerspective.rigHeight(w,h,false),.001f)
+        assertEquals(w*.74f,ArenaPerspective.dragonBounds(w,h).width,.001f)
+        assertEquals(h*.37f,ArenaPerspective.dragonBounds(w,h).height,.001f)
+        assertEquals(minOf(h*.315f,w*.535f),ArenaPerspective.spriteHeight(w,h,1f,true),.001f)
+    }
     @Test fun transientBarrierDoesNotRemainVisible(){
         assertEquals(0f,barrierEnvelope(0f),.0001f)
         assertEquals(1f,barrierEnvelope(.59f),.0001f)
