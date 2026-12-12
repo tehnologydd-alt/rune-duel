@@ -60,5 +60,5 @@ internal fun prepareGripLayers(actor:String,source:Map<String,ImageBitmap>):Map<
         result[id+"_fingers"]=layer(PorterDuff.Mode.DST_IN)
         mask.recycle()
     }
-    return result
+    return prepareJointLayers(actor,result)
 }
