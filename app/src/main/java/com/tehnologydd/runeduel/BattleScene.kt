@@ -46,8 +46,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val equipment=LocalMageAppearance.current
     val rigProfile=LocalRigProfile.current
     val calibration=remember(rigProfile){RigCalibration(rigProfile)}
-    val mageParts=remember(context,artRevision){RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to if(id.startsWith("grip_hand_"))cleanGripShaft(it,id) else it}}.toMap()}
-    val enemyParts=remember(context,artRevision,battle.enemyKind){RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap()}
+    val mageParts=remember(context,artRevision){prepareGripLayers("mage",RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to it}}.toMap())}
+    val enemyParts=remember(context,artRevision,battle.enemyKind){prepareGripLayers(battle.enemyKind.name.lowercase(),RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap())}
     val dragonArt=remember(context,artRevision,battle.enemyKind){
         if(battle.enemyKind==EnemyKind.DRAGON)loadArt(context,"art/sprites/dragon/full_idle.png") else null
     }
