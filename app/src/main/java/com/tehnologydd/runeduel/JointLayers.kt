@@ -36,7 +36,7 @@ internal object JointCatalog {
         }
         else->null
     }
-    fun weapon(id:String)=id.startsWith("staff_")||id=="hammer"
+    fun weapon(id:String)=id in setOf("staff_ice","staff_fire","staff_amethyst","staff_nature","staff_skull","hammer","spear")
     fun gripY(id:String)=if(id=="hammer").70f else .61f
     fun gripBand(id:String)=if(id=="hammer").075f else .055f
     const val HERO_GRIP_TOP=.12f
