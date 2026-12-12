@@ -45,6 +45,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     var playing by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("Выбери деталь и перетащи её пальцем.")}
     var confirmReset by remember{mutableStateOf(false)}
+    var fullPreview by remember{mutableStateOf(false)}
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     val prefix=actor.name.lowercase()+"/"
     val parts=when(actor){
@@ -114,11 +115,13 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
             Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Конструктор персонажей",color=Gold,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                    TextButton(onClick=onClose){Text("Закрыть")}
+                    TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Увеличить",fontSize=11.sp)}
+                    TextButton(onClick=onClose){Text("Закрыть",fontSize=11.sp)}
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={actor=item;playing=false;motion=PreviewMotion.IDLE},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
                 }
+                if(fullPreview)EditorChoice("Деталь",selected,keys){selected=it}
                 if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
                 Canvas(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF151322),RoundedCornerShape(8.dp))
                     .border(1.dp,Gold.copy(alpha=.65f),RoundedCornerShape(8.dp))
@@ -167,7 +170,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     Slider(value=phase,onValueChange={playing=false;phase=it},modifier=Modifier.weight(1f))
                     Text("${(phase*100).roundToInt()}%",fontSize=11.sp)
                 }
-                Column(Modifier.fillMaxWidth().heightIn(max=250.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                if(!fullPreview)Column(Modifier.fillMaxWidth().heightIn(max=220.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     if(actor==EditorActor.MAGE){
                         EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it}
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
