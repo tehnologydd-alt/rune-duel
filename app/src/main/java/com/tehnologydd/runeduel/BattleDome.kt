@@ -8,9 +8,9 @@ import kotlin.math.*
 
 internal object ArenaPerspective {
     fun feet(w:Float,h:Float)=Offset(w*.53f,h*.56f)
-    fun rigHeight(w:Float,h:Float)=min(h*.40f,w*.67f)
+    fun rigHeight(w:Float,h:Float,dragon:Boolean=false)=min(h*.40f,w*.67f)*(if(dragon)1f else .82f)
     fun dragonBounds(w:Float,h:Float)=Size(w*.74f,h*.37f)
-    fun spriteHeight(w:Float,h:Float,ratio:Float)=min(h*.315f,w*.535f*ratio)
+    fun spriteHeight(w:Float,h:Float,ratio:Float,dragon:Boolean=false)=min(h*.315f,w*.535f*ratio)*(if(dragon)1f else .82f)
 }
 internal data class DomeGeometry(val base:Offset,val radius:Float,val height:Float,val depth:Float){
     // Hemisphere projected onto the arena plane. Latitude 0 is the ground rim.
@@ -29,72 +29,97 @@ internal data class DomeGeometry(val base:Offset,val radius:Float,val height:Flo
 }
 internal fun enemyDome(feet:Offset,rigHeight:Float,w:Float,h:Float,dragon:Boolean):DomeGeometry =
     if(dragon) DomeGeometry(feet,min(w*.43f,rigHeight*1.03f),rigHeight*1.15f,rigHeight*.15f)
-    else DomeGeometry(feet,min(w*.45f,rigHeight*.74f),rigHeight*1.18f,rigHeight*.14f)
+    else DomeGeometry(feet,min(w*.45f,rigHeight*.85f),rigHeight*1.23f,rigHeight*.15f)
 
 internal fun mageDome(w:Float,h:Float)=DomeGeometry(Offset(w*.5f,h*.98f),w*.53f,h*.74f,h*.12f)
 
-/** Back hemisphere is drawn before the character; front shell after it. */
+/** Soft luminous membrane. No latitude/longitude grid or rigid solid outline. */
 internal fun DrawScope.magicDome(d:DomeGeometry,tint:Color,opacity:Float,time:Float,front:Boolean,impact:Float=0f){
     val a=opacity.coerceIn(0f,1f)
     if(a<=.001f||d.radius<=0f||d.height<=0f)return
     val shape=d.silhouette()
-    val width=(d.radius*.009f).coerceAtLeast(.7f)
+    val unit=(d.radius*.012f).coerceAtLeast(.7f)
     val pi=PI.toFloat()
-    fun arc(lat:Float,start:Float,end:Float):Path=Path().apply{
-        val p=d.surface(lat,start);moveTo(p.x,p.y)
-        for(i in 1..36){val q=d.surface(lat,start+(end-start)*i/36f);lineTo(q.x,q.y)}
+    fun rimPoint(t:Float):Offset {
+        val angle=t*pi
+        val ripple=1f+.007f*sin(t*23f+time*2.7f)+.004f*sin(t*47f-time*3f)
+        return d.base+Offset(-cos(angle)*d.radius*ripple,-sin(angle)*d.height*ripple)
     }
-    fun meridian(lon:Float):Path=Path().apply{
-        val p=d.surface(0f,lon);moveTo(p.x,p.y)
-        for(i in 1..20){val q=d.surface(pi*.5f*i/20f,lon);lineTo(q.x,q.y)}
+    fun rim(start:Float,end:Float):Path=Path().apply{
+        val p=rimPoint(start);moveTo(p.x,p.y)
+        for(i in 1..32){val q=rimPoint(start+(end-start)*i/32f);lineTo(q.x,q.y)}
     }
-    val lo=if(front)0f else pi
-    val hi=lo+pi
+    fun ground(start:Float,end:Float):Path=Path().apply{
+        val p=d.surface(0f,start);moveTo(p.x,p.y)
+        for(i in 1..40){val q=d.surface(0f,start+(end-start)*i/40f);lineTo(q.x,q.y)}
+    }
     if(!front){
-        drawOval(Brush.radialGradient(listOf(tint.copy(alpha=.15f*a),Color.Transparent),d.base,d.radius),
-            d.base-Offset(d.radius,d.depth),Size(d.radius*2,d.depth*2))
-        drawPath(arc(0f,lo,hi),tint.copy(alpha=.65f*a),style=Stroke(width*1.6f))
-        for(i in 1..5)drawPath(meridian(lo+pi*i/6),tint.copy(alpha=.16f*a),style=Stroke(width))
+        drawOval(tint.copy(alpha=.045f*a),d.base-Offset(d.radius,d.depth),Size(d.radius*2,d.depth*2))
+        drawPath(ground(pi,2*pi),tint.copy(alpha=.10f*a),style=Stroke(unit*7,cap=StrokeCap.Round))
+        drawPath(ground(pi,2*pi),tint.copy(alpha=.28f*a),style=Stroke(unit*1.4f,cap=StrokeCap.Round))
         return
     }
-    // Fresnel-like edge, translucent interior and animated longitude/latitude lattice.
-    drawPath(shape,Brush.radialGradient(listOf(Color.Transparent,tint.copy(alpha=.035f*a),tint.copy(alpha=.19f*a)),
-        d.base-Offset(0f,d.height*.45f),max(d.radius,d.height)*1.05f))
-    drawPath(shape,tint.copy(alpha=.10f*a),style=Stroke(width*8))
-    drawPath(shape,tint.copy(alpha=.26f*a),style=Stroke(width*3))
-    drawPath(shape,tint.copy(alpha=.84f*a),style=Stroke(width))
-    drawPath(arc(0f,lo,hi),Color.White.copy(alpha=.75f*a),style=Stroke(width*1.5f))
+    val center=d.base-Offset(0f,d.height*.48f)
+    // Stretched radial light makes the centre nearly invisible; light accumulates at the shell.
     clipPath(shape){
-        for(i in 1..4){
-            val lat=i*pi/10
-            drawPath(arc(lat,lo,hi),tint.copy(alpha=.26f*a),style=Stroke(width*.8f))
+        withTransform({translate(center.x,center.y);scale(d.radius,d.height*.57f,Offset.Zero)}){
+            drawCircle(Brush.radialGradient(0f to Color.Transparent,.60f to tint.copy(alpha=.014f*a),
+                .82f to tint.copy(alpha=.045f*a),.94f to tint.copy(alpha=.14f*a),
+                1f to tint.copy(alpha=.21f*a),center=Offset.Zero,radius=1f),1.2f,Offset.Zero)
         }
-        for(i in 0..6){
-            val lon=pi*i/6
-            drawPath(meridian(lon),tint.copy(alpha=.28f*a),style=Stroke(width*.8f))
-        }
-        // Small luminous nodes drift on the curved shell, not across the body.
-        repeat(22){i->
-            val lat=(.12f+(i%6)*.19f).coerceAtMost(1.48f)
-            val lon=((i*.618034f+time*.065f)%1f)*pi
+        // Moving, diffuse caustics: soft islands of light, not drawn lines or mesh cells.
+        repeat(12){i->
+            val lat=.14f+(i%5)*.25f
+            val lon=((i*.618034f+time*.035f)%1f)*pi
             val q=d.surface(lat,lon)
-            val shimmer=.35f+.65f*(.5f+.5f*sin(time*2.1f+i))
-            drawCircle(tint.copy(alpha=.14f*a*shimmer),width*3,q)
-            drawCircle(Color.White.copy(alpha=.8f*a*shimmer),width*.85f,q)
+            val pulse=.25f+.75f*(.5f+.5f*sin(time*2.2f+i*1.73f))
+            val r=d.radius*(.12f+(i%3)*.04f)
+            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.10f*a*pulse),tint.copy(alpha=.025f*a*pulse),Color.Transparent),q,r),r,q)
         }
-        // Spherical shock front centred on the front-facing point of impact.
-        if(impact in 0f..1f && impact>0f){
-            val q=impact
+        if(impact>0f){
+            val q=impact.coerceIn(0f,1f)
             val point=d.surface(.52f,pi*.5f)
             val fade=(1f-q)*a
-            for(i in 0..2){
-                val f=(q-i*.12f).coerceAtLeast(0f)
-                if(f>0f)drawOval(tint.copy(alpha=fade*(.85f-i*.17f)),
-                    point-Offset(d.radius*f,d.height*f*.65f),Size(d.radius*f*2,d.height*f*1.3f),style=Stroke(width*(3-i*.6f)))
+            val radius=d.radius*(.10f+q*.85f)
+            val aspect=d.height/d.radius*.57f
+            withTransform({translate(point.x,point.y);scale(1f,aspect,Offset.Zero)}){
+                val wave=Brush.radialGradient(0f to Color.Transparent,.68f to Color.Transparent,
+                    .84f to tint.copy(alpha=.10f*fade),.94f to tint.copy(alpha=.48f*fade),
+                    1f to Color.Transparent,center=Offset.Zero,radius=radius)
+                drawCircle(wave,radius,Offset.Zero)
             }
-            val glow=d.radius*(.13f+q*.28f)
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=fade*.7f),tint.copy(alpha=fade*.38f),Color.Transparent),point,glow),glow,point)
+            val glow=d.radius*(.19f+q*.24f)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=fade*.82f),tint.copy(alpha=fade*.45f),Color.Transparent),point,glow),glow,point)
+            repeat(16){i->
+                val theta=i*2*pi/16+sin(i*4.2f)*.17f
+                val r=radius*(.8f+(i%4)*.08f)
+                val pos=point+Offset(cos(theta)*r,sin(theta)*r*aspect)
+                drawCircle(tint.copy(alpha=fade*.65f),unit*(.45f+i%3*.25f),pos)
+            }
         }
     }
-    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=.8f*a),tint.copy(alpha=.28f*a),Color.Transparent),d.apex,d.radius*.12f),d.radius*.12f,d.apex)
+    // Multiple low-alpha strokes approximate a diffuse bloom, never a hard blue wireframe.
+    val edge=rim(0f,1f)
+    drawPath(edge,tint.copy(alpha=.045f*a),style=Stroke(unit*15,cap=StrokeCap.Round))
+    drawPath(edge,tint.copy(alpha=.11f*a),style=Stroke(unit*7,cap=StrokeCap.Round))
+    drawPath(edge,tint.copy(alpha=.20f*a),style=Stroke(unit*2.4f,cap=StrokeCap.Round))
+    for(i in 0..6){
+        val start=(i*.173f+time*.055f)%1f
+        val end=min(1f,start+.06f+(i%3)*.025f)
+        val p=.32f+.68f*(.5f+.5f*sin(time*3f+i*2f))
+        val segment=rim(start,end)
+        drawPath(segment,tint.copy(alpha=.24f*a*p),style=Stroke(unit*5,cap=StrokeCap.Round))
+        drawPath(segment,Color.White.copy(alpha=.55f*a*p),style=Stroke(unit*.9f,cap=StrokeCap.Round))
+    }
+    val foot=ground(0f,pi)
+    drawPath(foot,tint.copy(alpha=.10f*a),style=Stroke(unit*8,cap=StrokeCap.Round))
+    drawPath(foot,tint.copy(alpha=.28f*a),style=Stroke(unit*1.8f,cap=StrokeCap.Round))
+    // Rising edge sparks follow the curved surface, with individual fading lifetimes.
+    repeat(26){i->
+        val t=((i*.618034f+time*(.055f+i%3*.016f))%1f)
+        val q=rimPoint(t)+Offset(sin(i*7f+time)*unit*2,cos(i*4f+time)*unit*2)
+        val fade=sin(t*pi).coerceAtLeast(0f)*a*(.4f+.6f*(.5f+.5f*sin(time*4f+i)))
+        drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=fade*.42f),Color.Transparent),q,unit*3),unit*3,q)
+        drawCircle(Color.White.copy(alpha=fade*.65f),unit*.55f,q)
+    }
 }
