@@ -113,6 +113,7 @@ private fun DrawScope.articulate(
 }
 
 private fun legacySocket(actor:String,root:RigPart,part:RigPart,images:Map<String,ImageBitmap>,cal:RigCalibration,u:Float,v:Float):Offset {
+    if(root.id==part.id)return cal.socket("$actor/${root.id}",part,images,u,v)
     val legacy=cal.profile["$actor/${root.id}"]?:RigAdjustment()
     return cal.socket("$actor/${part.id}",part,images,(u+legacy.socketX).coerceIn(0f,1f),(v+legacy.socketY).coerceIn(0f,1f))
 }
