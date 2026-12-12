@@ -127,7 +127,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val enemyFront=enemyFrontWard(ep,rigHeight,anchors?.ward?:ep-Offset(0f,rigHeight*.48f),w)
             val enemyWard=if(isDragonEnemy)dome.surface(.52f,(PI*.5).toFloat()) else enemyFront.contact
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,true,if(e?.toEnemy==true)ripple else 0f)
-            else drawFrontWard(enemyFront,enemyTint,enemyBarrier,time,if(e?.toEnemy==true)ripple else 0f)
+            else drawFrontWard(enemyFront,enemyTint,enemyBarrier,time,if(e?.toEnemy==true)ripple else 0f,growth=frontalGrowth(p))
             val firstPerson=hand!=null&&staff!=null
             val handH=if(hand!=null)min(h*.37f,w*.32f*hand.height/hand.width)else 0f
             val handW=if(hand!=null)handH*hand.width/hand.height else 0f
@@ -139,9 +139,9 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             var heroFront=heroFrontWard(w,h,fallbackHand)
             val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,calibration){raisedHand->
                 heroFront=heroFrontWard(w,h,raisedHand)
-                drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f)
+                drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
             }
-            if(mageRig==null)drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f)
+            if(mageRig==null)drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
             val mageWard=heroFront.contact
             if(mageRig==null&&firstPerson&&hand!=null&&staff!=null){
                 val staffH=min(h*.66f,w*.32f*staff.height/staff.width)
