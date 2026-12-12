@@ -31,7 +31,7 @@ private fun EffectKind.tint()=when(this){
 }
 
 @Composable
-internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit) {
+internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:Modifier=Modifier.fillMaxWidth().height(208.dp)) {
     var effect by remember { mutableStateOf<BattleEffect?>(null) }
     val phase=remember { Animatable(0f) }
     val report by rememberUpdatedState(onPlaying)
@@ -40,52 +40,40 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit) {
         try {
             for(event in battle.effects) {
                 phase.snapTo(0f);effect=event
-                phase.animateTo(1f,tween(if(battle.effects.size>6)300 else 480,easing=LinearEasing))
+                phase.animateTo(1f,tween(if(battle.effects.size>6)600 else 1000,easing=LinearEasing))
             }
         } finally { effect=null;report(false) }
     }
     val shape=RoundedCornerShape(14.dp)
-    Box(Modifier.fillMaxWidth().height(208.dp).clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
+    Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF121424),Color(0xFF33304B),Color(0xFF18161E))))
-            val moon=Offset(w*.53f,h*.21f)
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFDDD3FF).copy(alpha=.42f),Color.Transparent),moon,h*.32f),h*.32f,moon)
-            drawCircle(Color(0xFFC9BEEA),h*.075f,moon)
-            for(i in 0..6) {
-                val x=w*i/6
-                val height=h*(.27f+(i%3)*.065f)
-                drawRect(Color(0xFF171723),Offset(x-w*.03f,h*.68f-height),Size(w*.06f,height))
-                drawRect(Color(0xFF292638),Offset(x-w*.045f,h*.68f-height),Size(w*.09f,h*.025f))
-            }
-            drawOval(Color(0xFF10111B),Offset(w*.04f,h*.66f),Size(w*.92f,h*.28f))
-            repeat(3){i->drawOval(Gold.copy(alpha=.13f),Offset(w*(.08f+i*.04f),h*(.69f+i*.025f)),Size(w*(.84f-i*.08f),h*(.21f-i*.05f)),style=Stroke(1.dp.toPx()))}
-            val p=phase.value
-            val e=effect
-            val impact=if(e!=null && p>.56f)sin((p-.56f)/.44f*PI).toFloat().coerceAtLeast(0f) else 0f
-            val mageAt=Offset(w*.25f,h*.73f)
-            val enemyAt=Offset(w*.75f,h*.73f)
-            val scale=min(w/340f,h/205f)
-            fun fighterPos(base:Offset,isEnemy:Boolean):Offset {
-                val knock=if(e?.toEnemy==isEnemy && e.fromEnemy!=e.toEnemy)impact*8*scale*(if(isEnemy)1 else -1) else 0f
-                val lunge=if(e?.fromEnemy==isEnemy && e.fromEnemy!=e.toEnemy)sin(p*PI).toFloat()*7*scale*(if(isEnemy)-1 else 1) else 0f
-                return base+Offset(knock+lunge,0f)
-            }
-            val mp=fighterPos(mageAt,false);val ep=fighterPos(enemyAt,true)
-            withTransform({translate(mp.x,mp.y);scale(scale,scale,Offset.Zero)}){mageArt(battle.mage.hp==0)}
-            withTransform({translate(ep.x,ep.y);scale(scale,scale,Offset.Zero)}){enemyArt(battle.enemyKind,battle.enemy.hp==0)}
-            if(battle.mage.shield>0)ward(mp-Offset(0f,49*scale),43*scale,Color(0xFF72AFFF),.32f)
-            if(battle.enemy.shield>0)ward(ep-Offset(0f,49*scale),46*scale,Color(0xFF72AFFF),.32f)
+            val p=phase.value;val e=effect
+            val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
+            perspectiveFloor(w,h)
+            val unit=min(w/340f,h/390f)
+            val mageScale=unit*2.1f;val enemyScale=unit*1.2f
+            val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
+            val ep=Offset(w*.63f,h*.57f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
+            withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
+            if(battle.enemy.shield>0)ward(ep-Offset(0f,49*enemyScale),49*enemyScale,Color(0xFF72AFFF),.45f)
+            withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
+            if(battle.mage.shield>0)ward(mp-Offset(0f,59*mageScale),51*mageScale,Color(0xFF72AFFF),.40f)
+            val mageHand=mp+Offset(45*mageScale,-84*mageScale)
+            val enemyCore=ep-Offset(0f,60*enemyScale)
             if(e!=null) {
-                val from=(if(e.fromEnemy)ep else mp)-Offset(0f,53*scale)
-                val target=(if(e.toEnemy)ep else mp)-Offset(0f,53*scale)
+                val from=if(e.fromEnemy)enemyCore else mageHand
+                val target=if(e.toEnemy)enemyCore else mp-Offset(0f,62*mageScale)
+                val scale=if(e.toEnemy)enemyScale else mageScale
                 val color=e.kind.tint()
                 if(e.fromEnemy!=e.toEnemy) {
-                    val travel=(p/.62f).coerceIn(0f,1f)
+                    val travel=((p-.15f)/.51f).coerceIn(0f,1f)
                     val pos=from+(target-from)*travel+Offset(0f,-sin(travel*PI).toFloat()*24*scale)
                     if(p<.72f) {
-                        drawLine(color.copy(alpha=.26f),from,pos,10*scale,cap=StrokeCap.Round)
-                        drawCircle(Brush.radialGradient(listOf(Color.White,color,Color.Transparent),pos,18*scale),18*scale,pos)
+                        val depth=if(e.fromEnemy) .55f+travel*.8f else 1.5f-travel*.9f
+                        for(k in 9 downTo 1){val f=(travel-k*.035f).coerceAtLeast(0f);val trail=from+(target-from)*f+Offset(0f,-sin(f*PI).toFloat()*24*scale);drawCircle(color.copy(alpha=.16f*(10-k)/9),(6+k)*scale*depth,trail)}
+                        val radius=(18*scale*depth).coerceAtLeast(2f)
+                        drawCircle(Brush.radialGradient(listOf(Color.White,color,Color.Transparent),pos,radius),radius,pos)
                         if(e.kind==EffectKind.LIGHTNING) {
                             val bolt=Path().apply{moveTo(from.x,from.y);for(i in 1..7){val f=i/7f;lineTo(from.x+(pos.x-from.x)*f,from.y+(pos.y-from.y)*f+if(i%2==0)7*scale else -7*scale)}}
                             drawPath(bolt,color,style=Stroke(2.5f*scale))
@@ -106,13 +94,13 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit) {
         if(effect!=null) {
             val e=effect!!
             Text(e.label+(if(e.critical)" · КРИТ!" else ""),color=e.kind.tint(),fontSize=14.sp,fontWeight=FontWeight.Bold,
-                modifier=Modifier.align(Alignment.TopCenter).padding(8.dp).background(Night.copy(alpha=.8f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp))
+                modifier=Modifier.align(Alignment.Center).offset(y=(-48).dp).padding(8.dp).background(Night.copy(alpha=.8f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp))
             if(phase.value>.48f || e.fromEnemy==e.toEnemy) {
                 val sign=when(e.kind){EffectKind.HEAL,EffectKind.SHIELD,EffectKind.BOOST->"+";EffectKind.CONTROL->"↓";else->"−"}
                 Text(sign+e.amount,color=e.kind.tint(),fontSize=25.sp,fontWeight=FontWeight.Bold,
-                    modifier=Modifier.align(if(e.toEnemy)Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal=24.dp).offset(y=(-20*phase.value).dp))
+                    modifier=Modifier.align(if(e.toEnemy)Alignment.CenterEnd else Alignment.BottomCenter).padding(24.dp).offset(y=(-55*phase.value).dp))
             }
-        } else Text("✦  АРЕНА РУН  ✦",color=Gold.copy(alpha=.8f),fontSize=11.sp,modifier=Modifier.align(Alignment.TopCenter).padding(9.dp))
+        }
     }
 }
 
@@ -179,4 +167,81 @@ private fun DrawScope.enemyArt(kind:EnemyKind,dead:Boolean) {
             poly(Color(0xFFBDEFFF).copy(alpha=dim),-13f,-54f,0f,-39f,13f,-54f,0f,-65f)
         }
     }
+}
+
+private fun DrawScope.perspectiveFloor(w:Float,h:Float) {
+    val horizon=h*.35f
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF0B1023),Color(0xFF35405D),Color(0xFF776076),Color(0xFF1C202D)),endY=h))
+    val moon=Offset(w*.62f,h*.19f)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFE5D4FF).copy(alpha=.55f),Color.Transparent),moon,h*.26f),h*.26f,moon)
+    drawCircle(Color(0xFFE0D8ED),h*.045f,moon)
+    for(i in 0..28){val x=w*((i*73%101)/101f);val y=h*(.05f+(i*19%29)/130f);drawCircle(Color(0xFFDCD7E8).copy(alpha=.3f+(i%3)*.13f),1.1f,Offset(x,y))}
+    for(layer in 0..2){
+        val path=Path().apply{moveTo(0f,horizon);for(k in 0..12){lineTo(w*k/12,horizon-h*(.04f+((k*17+layer*23)%9)*.013f)-layer*h*.025f)};lineTo(w,horizon+h*.12f);lineTo(0f,horizon+h*.12f);close()}
+        drawPath(path,listOf(Color(0xFF34374C),Color(0xFF252B40),Color(0xFF191F33))[layer])
+    }
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF45404F),Color(0xFF181D29),Color(0xFF0D111B)),startY=horizon,endY=h),Offset(0f,horizon),Size(w,h-horizon))
+    val vp=Offset(w*.57f,horizon)
+    for(k in -7..7)drawLine(Color(0xFF858093).copy(alpha=.25f),vp,Offset(w*.57f+k*w*.18f,h),1f)
+    for(k in 1..11){val f=k/11f;val y=horizon+(h-horizon)*f*f;drawLine(Color(0xFF93879A).copy(alpha=.24f),Offset(0f,y),Offset(w,y),1f+f*1.1f)}
+    for(side in listOf(-1f,1f)) for(i in 4 downTo 0){
+        val f=(5-i)/5f;val x=vp.x+side*w*(.12f+.43f*f);val base=horizon+h*(.035f+.48f*f*f);val width=w*(.025f+.09f*f);val height=h*(.12f+.38f*f)
+        drawRect(Brush.horizontalGradient(listOf(Color(0xFF121726),Color(0xFF515166),Color(0xFF1D2336)),startX=x-width/2,endX=x+width/2),Offset(x-width/2,base-height),Size(width,height))
+        drawRect(Color(0xFF32364A),Offset(x-width*.67f,base-height),Size(width*1.34f,height*.09f))
+        val torch=Offset(x,base-height*.72f);val r=width*.8f
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFF9A50).copy(alpha=.42f),Color.Transparent),torch,r),r,torch)
+        drawOval(Color(0xFFEAA45F),torch-Offset(width*.07f,width*.18f),Size(width*.14f,width*.30f))
+    }
+    repeat(3){k->drawOval(Gold.copy(alpha=.20f),Offset(w*(.28f+k*.035f),h*(.505f+k*.008f)),Size(w*(.58f-k*.07f),h*(.13f-k*.016f)),style=Stroke(1.4f))}
+}
+private fun DrawScope.paintShape(path:Path,colors:List<Color>,top:Float,bottom:Float,edge:Color?=null) {
+    drawPath(path,Brush.verticalGradient(colors,startY=top,endY=bottom))
+    if(edge!=null)drawPath(path,edge,style=Stroke(1.2f))
+}
+private fun DrawScope.backMage(dead:Boolean) {
+    val edge=Color(0xFFB59B64)
+    drawOval(Color.Black.copy(alpha=.55f),Offset(-57f,-5f),Size(114f,15f))
+    val cloak=Path().apply{moveTo(-13f,-90f);cubicTo(-36f,-88f,-47f,-73f,-49f,-49f);lineTo(-61f,4f);quadraticBezierTo(-20f,-4f,0f,5f);quadraticBezierTo(27f,-3f,55f,3f);lineTo(41f,-51f);cubicTo(34f,-78f,24f,-89f,13f,-90f);close()}
+    paintShape(cloak,listOf(Color(0xFF45577F),Color(0xFF1B284A),Color(0xFF101522)),-92f,5f,edge)
+    val shoulder=Path().apply{moveTo(-42f,-72f);quadraticBezierTo(0f,-96f,39f,-72f);lineTo(26f,-56f);quadraticBezierTo(0f,-69f,-28f,-54f);close()}
+    paintShape(shoulder,listOf(Color(0xFF5D6D96),Color(0xFF283959)),-92f,-54f,edge)
+    for(k in -2..2){val x=k*12f;val fold=Path().apply{moveTo(x*.5f,-60f);cubicTo(x-4,-35f,x+6,-19f,x*1.9f,0f)};drawPath(fold,Color(0xFF8090B2).copy(alpha=.22f),style=Stroke(1.4f))}
+    val hood=Path().apply{moveTo(-24f,-83f);cubicTo(-30f,-100f,-18f,-124f,0f,-132f);cubicTo(18f,-123f,29f,-101f,24f,-83f);quadraticBezierTo(0f,-72f,-24f,-83f);close()}
+    paintShape(hood,listOf(Color(0xFF65769A),Color(0xFF2A3C63),Color(0xFF17233D)),-132f,-78f,edge)
+    drawPath(Path().apply{moveTo(0f,-129f);quadraticBezierTo(-3f,-101f,0f,-82f)},Color(0xFFB2B4CB).copy(alpha=.38f),style=Stroke(1.5f))
+    drawLine(edge,Offset(-33f,-42f),Offset(33f,-42f),2f)
+    drawCircle(edge,5f,Offset(0f,-68f),style=Stroke(1.4f))
+    val arm=Path().apply{moveTo(26f,-72f);quadraticBezierTo(43f,-73f,48f,-60f);lineTo(52f,-78f);lineTo(62f,-75f);quadraticBezierTo(57f,-40f,43f,-43f);lineTo(25f,-54f);close()}
+    paintShape(arm,listOf(Color(0xFF53658E),Color(0xFF1C2949)),-85f,-40f,edge)
+    drawCircle(Color(0xFFB79C85),5f,Offset(56f,-76f))
+    drawLine(Color(0xFF74533D),Offset(53f,-5f),Offset(63f,-107f),5f,cap=StrokeCap.Round)
+    val gem=Offset(64f,-111f)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFDBF4FF),Color(0xFF597BFF).copy(alpha=.6f),Color.Transparent),gem,15f),15f,gem)
+    poly(Color(0xFFB7E5FF),gem.x,gem.y-8,gem.x+5,gem.y,gem.x,gem.y+8,gem.x-5,gem.y,outline=edge)
+    if(dead)drawPath(cloak,Color.Black.copy(alpha=.45f))
+}
+private fun DrawScope.frontEnemy(kind:EnemyKind,dead:Boolean) {
+    if(kind!=EnemyKind.DRAGON){enemyArt(kind,dead);return}
+    val edge=Color(0xFFB47555)
+    drawOval(Color.Black.copy(alpha=.55f),Offset(-62f,-6f),Size(124f,15f))
+    for(side in listOf(-1f,1f)){
+        val wing=Path().apply{moveTo(side*12f,-48f);cubicTo(side*16f,-80f,side*38f,-114f,side*71f,-119f);quadraticBezierTo(side*54f,-87f,side*76f,-50f);quadraticBezierTo(side*51f,-68f,side*44f,-37f);quadraticBezierTo(side*28f,-52f,side*16f,-23f);close()}
+        paintShape(wing,listOf(Color(0xFF9E493D),Color(0xFF4A2132),Color(0xFF261827)),-119f,-23f,edge)
+        for(k in 0..2){val vein=Path().apply{moveTo(side*15f,-44f);quadraticBezierTo(side*(32+k*9f),-84f,side*(44+k*14f),(-37-k*21).toFloat())};drawPath(vein,edge.copy(alpha=.6f),style=Stroke(1.3f))}
+        val leg=Path().apply{moveTo(side*18f,-35f);quadraticBezierTo(side*44f,-29f,side*33f,-9f);lineTo(side*45f,0f);lineTo(side*15f,0f);lineTo(side*10f,-22f);close()}
+        paintShape(leg,listOf(Color(0xFFAA5442),Color(0xFF542534)),-35f,0f,edge)
+    }
+    val body=Path().apply{moveTo(-22f,-70f);cubicTo(-30f,-46f,-27f,-11f,0f,-7f);cubicTo(27f,-11f,30f,-46f,22f,-70f);close()}
+    paintShape(body,listOf(Color(0xFFB35840),Color(0xFF75382E),Color(0xFF3A2031)),-70f,-7f,edge)
+    for(k in 0..5){val y=-57f+k*8f;val w=15f-k*.7f;val plate=Path().apply{moveTo(-w,y);quadraticBezierTo(0f,y+6f,w,y)};drawPath(plate,Color(0xFFDE9C62).copy(alpha=.7f),style=Stroke(2.4f))}
+    for(side in listOf(-1f,1f)){
+        val horn=Path().apply{moveTo(side*13f,-92f);quadraticBezierTo(side*31f,-104f,side*24f,-128f);quadraticBezierTo(side*13f,-110f,side*6f,-100f);close()}
+        paintShape(horn,listOf(Color(0xFFEAD3A4),Color(0xFF8C654E)),-128f,-92f,edge)
+    }
+    val head=Path().apply{moveTo(-25f,-98f);lineTo(-12f,-108f);lineTo(12f,-108f);lineTo(25f,-98f);quadraticBezierTo(28f,-80f,16f,-70f);lineTo(0f,-63f);lineTo(-16f,-70f);quadraticBezierTo(-28f,-80f,-25f,-98f);close()}
+    paintShape(head,listOf(Color(0xFFC86C49),Color(0xFF81382F),Color(0xFF4A2330)),-108f,-63f,edge)
+    for(side in listOf(-1f,1f)){val eye=Offset(side*12f,-88f);if(!dead){drawCircle(Brush.radialGradient(listOf(Color(0xFFFFD77A),Color.Transparent),eye,9f),9f,eye);drawOval(Color(0xFFFFDE82),eye-Offset(4f,2f),Size(8f,4f));drawLine(Color(0xFF32151D),eye-Offset(0f,2f),eye+Offset(0f,2f),1.2f)}}
+    poly(Color(0xFFBD6447),-14f,-79f,14f,-79f,18f,-69f,0f,-65f,-18f,-69f,outline=edge)
+    drawLine(Color(0xFF381C25),Offset(-13f,-70f),Offset(13f,-70f),2f)
+    if(dead)drawPath(body,Color.Black.copy(alpha=.5f))
 }
