@@ -11,12 +11,15 @@ import java.util.zip.ZipInputStream
 internal object ArtPack {
     private val allowed=setOf("arena.webp","mage_hand.png","mage_staff.png","mage_foreground.png","dragon.png","guardian.png","witch.png")
     private val required=setOf("arena.webp","mage_hand.png","mage_staff.png","dragon.png")
+    private val spritePattern=Regex("sprites/(mage|dragon|guardian|witch)/[a-z0-9_]{1,48}\\.png")
+    private fun allowedPath(name:String)=name in allowed || spritePattern.matches(name)
+    private val rigRequired=RigCatalog.mage.map{"sprites/mage/$it.png"}.toSet()+com.tehnologydd.runeduel.domain.EnemyKind.entries.flatMap{kind->RigCatalog.parts(kind).map{"sprites/${kind.name.lowercase()}/$it.png"}}
     private fun prefs(context:Context)=context.getSharedPreferences("art_pack",Context.MODE_PRIVATE)
     fun installed(context:Context)=prefs(context).getString("current",null)!=null
     fun open(context:Context,path:String):InputStream {
-        val name=path.substringAfterLast('/')
+        val name=path.removePrefix("art/")
         val directory=prefs(context).getString("current",null)
-        if(name in allowed && directory!=null) {
+        if(allowedPath(name) && directory!=null) {
             val file=File(File(context.filesDir,"art-packs"),directory+"/"+name)
             if(file.isFile)return file.inputStream()
         }
@@ -33,8 +36,9 @@ internal object ArtPack {
             ZipInputStream(source.buffered()).use{zip->
                 while(true){
                     val entry=zip.nextEntry?:break
-                    require(!entry.isDirectory && entry.name in allowed && seen.add(entry.name)){"Неизвестный или повторный файл: "+entry.name}
+                    require(!entry.isDirectory && allowedPath(entry.name) && seen.size<256 && seen.add(entry.name)){"Неизвестный или повторный файл: "+entry.name}
                     val file=File(staged,entry.name)
+                    file.parentFile?.mkdirs()
                     var count=0L
                     file.outputStream().use{out->
                         val buffer=ByteArray(8192)
@@ -42,7 +46,7 @@ internal object ArtPack {
                             val read=zip.read(buffer)
                             if(read<0)break
                             count+=read;total+=read
-                            require(count<=6_000_000 && total<=18_000_000){"Слишком большой архив"}
+                            require(count<=6_000_000 && total<=32_000_000){"Слишком большой архив"}
                             out.write(buffer,0,read)
                         }
                     }
@@ -56,6 +60,7 @@ internal object ArtPack {
                 }
             }
             require(seen.containsAll(required)){"В архиве отсутствуют обязательные изображения"}
+            if(seen.any{it.startsWith("sprites/")})require(seen.containsAll(rigRequired)){"Неполный комплект деталей персонажей"}
             val old=prefs(context).getString("current",null)
             check(prefs(context).edit().putString("current",staged.name).commit()){"Не удалось сохранить набор"}
             if(old!=null && old!=staged.name)File(root,old).deleteRecursively()
