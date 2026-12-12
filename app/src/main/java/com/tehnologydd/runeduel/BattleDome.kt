@@ -5,10 +5,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import kotlin.math.*
+import com.tehnologydd.runeduel.domain.EnemyKind
 
 internal object ArenaPerspective {
     fun feet(w:Float,h:Float)=Offset(w*.53f,h*.56f)
     fun rigHeight(w:Float,h:Float,dragon:Boolean=false)=min(h*.40f,w*.67f)*(if(dragon)1f else .82f)
+    fun characterScale(kind:EnemyKind)=if(kind==EnemyKind.WITCH).85f else 1f
+    fun enemyHeight(w:Float,h:Float,kind:EnemyKind)=rigHeight(w,h,kind==EnemyKind.DRAGON)*characterScale(kind)
+    fun enemyFeet(w:Float,h:Float,kind:EnemyKind)=feet(w,h)-Offset(0f,if(kind==EnemyKind.WITCH)h*.025f else 0f)
     fun dragonBounds(w:Float,h:Float)=Size(w*.74f,h*.37f)
     fun spriteHeight(w:Float,h:Float,ratio:Float,dragon:Boolean=false)=min(h*.315f,w*.535f*ratio)*(if(dragon)1f else .82f)
 }
@@ -121,5 +125,101 @@ internal fun DrawScope.magicDome(d:DomeGeometry,tint:Color,opacity:Float,time:Fl
         val fade=sin(t*pi).coerceAtLeast(0f)*a*(.4f+.6f*(.5f+.5f*sin(time*4f+i)))
         drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=fade*.42f),Color.Transparent),q,unit*3),unit*3,q)
         drawCircle(Color.White.copy(alpha=fade*.65f),unit*.55f,q)
+    }
+}
+
+
+internal fun defenseLift(phase:Float):Float {
+    fun ease(t:Float):Float {val x=t.coerceIn(0f,1f);return x*x*(3f-2f*x)}
+    return ease(phase/.22f)*ease((1f-phase)/.18f)
+}
+internal fun frontalOpacity(phase:Float):Float {
+    fun ease(t:Float):Float {val x=t.coerceIn(0f,1f);return x*x*(3f-2f*x)}
+    return ease((phase-.17f)/.16f)*ease((1f-phase)/.24f)
+}
+
+/** A finite curved screen in front of the defender; no ground ring or enclosing dome. */
+internal data class FrontWard(val center:Offset,val halfWidth:Float,val halfHeight:Float){
+    val contact get()=center
+    fun point(u:Float,v:Float)=center+Offset(u*halfWidth,v*halfHeight)
+    fun outline():Path=Path().apply{
+        fun at(u:Float,v:Float)=point(u,v)
+        val p=at(-.84f,-.78f);moveTo(p.x,p.y)
+        fun curve(a:Offset,b:Offset,c:Offset)=cubicTo(a.x,a.y,b.x,b.y,c.x,c.y)
+        curve(at(-.46f,-1.05f),at(.46f,-1.05f),at(.84f,-.78f))
+        curve(at(1.06f,-.42f),at(1.06f,.42f),at(.84f,.78f))
+        curve(at(.46f,1.05f),at(-.46f,1.05f),at(-.84f,.78f))
+        curve(at(-1.06f,.42f),at(-1.06f,-.42f),p)
+        close()
+    }
+}
+internal fun heroFrontWard(w:Float,h:Float,hand:Offset):FrontWard {
+    val rx=min(w*.39f,h*.22f)
+    val ry=rx*.84f
+    return FrontWard(Offset((hand.x*.38f+w*.5f*.62f).coerceIn(rx,w-rx),
+        (hand.y-ry*.48f).coerceIn(h*.28f+ry*.15f,h-ry)),rx,ry)
+}
+internal fun enemyFrontWard(feet:Offset,height:Float,hand:Offset,w:Float):FrontWard {
+    val rx=min(w*.40f,height*.62f)
+    val ry=height*.57f
+    return FrontWard(Offset(feet.x*.83f+hand.x*.17f,feet.y-height*.53f),rx,ry)
+}
+
+internal fun DrawScope.drawFrontWard(ward:FrontWard,tint:Color,opacity:Float,time:Float,impact:Float=0f){
+    val a=opacity.coerceIn(0f,1f)
+    if(a<=.001f)return
+    val shape=ward.outline()
+    val r=ward.halfWidth
+    val unit=(r*.014f).coerceAtLeast(.8f)
+    val pi=PI.toFloat()
+    clipPath(shape){
+        // Curved translucent surface: cool edge refraction and irregular soft light.
+        withTransform({translate(ward.center.x,ward.center.y);scale(r,ward.halfHeight,Offset.Zero)}){
+            drawCircle(Brush.radialGradient(0f to tint.copy(alpha=.012f*a),.54f to tint.copy(alpha=.035f*a),
+                .83f to tint.copy(alpha=.11f*a),1f to tint.copy(alpha=.30f*a),center=Offset.Zero,radius=1f),1.5f,Offset.Zero)
+        }
+        repeat(10){i->
+            val x=sin(time*.8f+i*2.39f)*.84f
+            val y=cos(time*.6f+i*1.77f)*.80f
+            val p=ward.point(x,y)
+            val radius=r*(.12f+i%3*.055f)
+            val pulse=.3f+.7f*(.5f+.5f*sin(time*2f+i))
+            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.16f*a*pulse),Color.Transparent),p,radius),radius,p)
+        }
+        // The previous shield-impact treatment is preserved on the new contact surface.
+        if(impact>0f){
+            val q=impact.coerceIn(0f,1f)
+            val point=ward.contact
+            val fade=(1f-q)*a
+            val radius=r*(.10f+q*.85f)
+            val aspect=ward.halfHeight*2f/r*.57f
+            withTransform({translate(point.x,point.y);scale(1f,aspect,Offset.Zero)}){
+                val wave=Brush.radialGradient(0f to Color.Transparent,.68f to Color.Transparent,
+                    .84f to tint.copy(alpha=.10f*fade),.94f to tint.copy(alpha=.48f*fade),
+                    1f to Color.Transparent,center=Offset.Zero,radius=radius)
+                drawCircle(wave,radius,Offset.Zero)
+            }
+            val glow=r*(.19f+q*.24f)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=fade*.82f),tint.copy(alpha=fade*.45f),Color.Transparent),point,glow),glow,point)
+            repeat(16){i->
+                val theta=i*2*pi/16+sin(i*4.2f)*.17f
+                val rr=radius*(.8f+(i%4)*.08f)
+                val pos=point+Offset(cos(theta)*rr,sin(theta)*rr*aspect)
+                drawCircle(tint.copy(alpha=fade*.65f),unit*(.45f+i%3*.25f),pos)
+            }
+        }
+    }
+    // Diffuse edge with moving, broken glints. No continuous hard outline.
+    drawPath(shape,tint.copy(alpha=.035f*a),style=Stroke(unit*12))
+    drawPath(shape,tint.copy(alpha=.085f*a),style=Stroke(unit*5))
+    repeat(14){i->
+        val side=i%2
+        val t=((i*.618034f+time*.09f)%1f)*2f-1f
+        val p=if(side==0)ward.point(t,if(i%4==0)-.90f else .90f)
+            else ward.point(if(i%4==1)-.93f else .93f,t*.78f)
+        val pulse=.25f+.75f*(.5f+.5f*sin(time*4f+i*2f))
+        val glow=unit*(5f+i%3*2f)
+        drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=.48f*a*pulse),Color.Transparent),p,glow),glow,p)
+        drawCircle(Color.White.copy(alpha=.68f*a*pulse),unit*.6f,p)
     }
 }
