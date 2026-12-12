@@ -17,18 +17,19 @@ internal object RigCatalog {
     val witch=listOf("cloak_01","robe_01","torso_02","hood_01","head_idle","head_cast","head_angry","arm_01","arm_02","staff_ice","hand_magic")
     fun parts(kind:EnemyKind)=when(kind){EnemyKind.DRAGON->dragon;EnemyKind.GUARDIAN->guardian;EnemyKind.WITCH->witch}
 }
-internal data class RigPose(val breathe:Float,val sway:Float,val anticipation:Float,val release:Float,val recoil:Float,val fall:Float)
+internal data class RigPose(val breathe:Float,val sway:Float,val anticipation:Float,val release:Float,val recoil:Float,val fall:Float,val guard:Float=0f)
 internal object RigMotion {
-    fun pose(seconds:Float,phase:Float,attacking:Boolean,hit:Boolean,dead:Boolean):RigPose {
+    fun pose(seconds:Float,phase:Float,attacking:Boolean,hit:Boolean,dead:Boolean,defending:Boolean=false):RigPose {
         val p=phase.coerceIn(0f,1f)
-        fun pulse(a:Float,b:Float):Float=if(p>a&&p<b)sin((p-a)/(b-a)*PI).toFloat().coerceAtLeast(0f) else 0f
+        fun pulse(a:Float,b:Float):Float=if(p>a&&p<b)sin((p-a)/(b-a)*PI).toFloat().coerceAtLeast(0f).let{it*it*(3f-2f*it)} else 0f
         return RigPose(
             if(dead)0f else sin(seconds*1.8f),
             if(dead)0f else sin(seconds*1.05f),
             if(attacking)pulse(0f,.42f) else 0f,
             if(attacking)pulse(.23f,.86f) else 0f,
             if(hit)pulse(.56f,1f) else 0f,
-            if(dead)1f else 0f)
+            if(dead)1f else 0f,
+            if(defending)pulse(0f,1f) else 0f)
     }
 }
 internal data class RigPart(val id:String,val x:Float,val y:Float,val width:Float,val height:Float,
@@ -73,7 +74,8 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     val root=feet-Offset(150*k,300*k)
     val pivot=Offset(150f,280f)
     val alpha=1f-pose.fall*.50f
-    var cast=Offset(body,125f+y);var impact=Offset(body,155f+y)
+    var cast=Offset(body,125f+y);var impact=Offset(body,155f+y);var guardPoint:Offset?=null
+    val g=pose.guard
     withTransform({
         translate(root.x,root.y)
         scale(k,k,Offset.Zero)
@@ -103,42 +105,46 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 impact=Offset(body,164f+y)
             }
             EnemyKind.GUARDIAN->{
-                p("leg_front_left",body-30,197f+y*.3f,61f,108f,.50f,.08f,-a*1.5f+r*2)
-                p("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f,a*1.5f-r*2)
-                val left=p("arm_01",body-48,120f+y,78f,130f,.66f,.16f,-a*24+r*29-hitP*6)
-                val right=p("arm_03",body+48,120f+y,78f,130f,.34f,.16f,a*8-r*12)
+                p("leg_front_left",body-30,197f+y*.3f,61f,108f,.50f,.08f)
+                p("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f)
                 p("torso_front",body,158f+y,145f,125f)
-                val headId=if(hit&&hitP>.30f)"head_broken" else if(attacking&&r>.25f)"head_enraged" else "head_idle"
-                p(headId,body,107f+y,69f,75f,.5f,.80f,-a*3+r*3-hitP*5)
-                val grip=left.socket(images,.52f,.85f)
-                val hammer=p("hammer",grip.x,grip.y,62f,141f,.5f,.67f,left.angle-12f)
-                val hold=right.socket(images,.47f,.69f)
-                p("shield",hold.x,hold.y,84f,115f,.52f,.52f,right.angle)
-                cast=hammer.socket(images,.5f,.14f)
+                // One transform per arm and weapon. Grip is the center of the actual fist.
+                val left=RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, -a*32+r*35-hitP*5)
+                val right=RigPart("arm_03",body+48-g*12,120f+y-g*6,78f,130f,.34f,.16f, a*5-r*8+g*30)
+                val grip=left.socket(images,.53f,.91f)
+                val hammer=p("hammer",grip.x,grip.y,62f,141f,.50f,.70f,left.angle+8f)
+                part(images,left,alpha)
+                part(images,right,alpha)
+                val hold=right.socket(images,.31f,.89f)
+                val shield=p("shield",hold.x,hold.y,84f,115f,.50f,.68f,right.angle*.65f)
+                p("head_idle",body,107f+y,69f,75f,.5f,.80f,0f)
+                cast=hammer.socket(images,.50f,.13f)
+                guardPoint=shield.socket(images,.50f,.44f)
                 impact=Offset(body,158f+y)
             }
             EnemyKind.WITCH->{
-                // Cloak and skirt share the waist attachment; head sits over the hood interior.
-                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,pose.sway*2-r*3)
-                p("robe_01",body,176f+y,127f,132f,.5f,.12f,pose.sway*1.5f)
-                val left=p("arm_01",body-27,111f+y,63f,101f,.72f,.12f,-a*10+r*12)
-                val right=p("arm_02",body+27,111f+y,63f,101f,.28f,.12f,a*12-r*39)
+                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,pose.sway*1.2f-r*2)
+                p("robe_01",body,176f+y,127f,132f,.5f,.12f,pose.sway*.8f)
                 p("torso_02",body,140f+y,85f,104f)
-                p("hood_01",body,78f+y,89f,91f,.50f,.48f,hitP*3)
-                val headId=if(hit&&hitP>.25f)"head_angry" else if(attacking&&r>.25f)"head_cast" else "head_idle"
-                p(headId,body,96f+y,43f,51f,.5f,.82f,hitP*3)
-                val grip=left.socket(images,.23f,.86f)
-                p("staff_ice",grip.x,grip.y,45f,224f,.5f,.62f,left.angle*.65f-8f)
-                cast=right.socket(images,.82f,.88f)
+                val left=RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,-a*18+r*22)
+                val right=RigPart("arm_02",body+27-g*5,111f+y-g*10,63f,101f,.28f,.12f,a*4-r*6+g*62)
+                val grip=left.socket(images,.16f,.88f)
+                val staff=p("staff_ice",grip.x,grip.y,45f,224f,.50f,.62f,left.angle-3f)
+                part(images,left,alpha)
+                part(images,right,alpha)
+                p("hood_01",body,78f+y,89f,91f,.50f,.48f)
+                p("head_idle",body,96f+y,43f,51f,.5f,.82f)
+                cast=staff.socket(images,.50f,.10f)
+                guardPoint=right.socket(images,.83f,.86f)
                 impact=Offset(body,143f+y)
             }
         }
     }
     fun world(p:Offset)=root+rotatePoint(p,pivot,turn)*k
-    return RigAnchors(world(cast),world(impact),world(impact))
+    return RigAnchors(world(cast),world(impact),world(guardPoint?:impact))
 }
 
-internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String):Offset?{
+internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String,drawWard:(Offset)->Unit={}):RigAnchors?{
     val gripId=if(handId=="cast_hand_gold"||handId=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     if(!images.keys.containsAll(listOf(handId,gripId,staffId)))return null
     val alpha=1f-pose.fall*.58f
@@ -146,15 +152,17 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     val handH=min(height*.42f,width*.57f)
     val gripH=min(height*.34f,width*.45f)
     val staffH=min(height*.78f,width*1.35f)
-    val angle=pose.sway*1.15f-pose.release*5f+pose.recoil*3f
+    val angle=pose.sway*.65f-pose.release*12f+pose.anticipation*6f+pose.recoil*3f
     val grip=RigPart(gripId,width*.91f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true)
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
     val gripPoint=grip.socket(images,if(gripId=="grip_hand_gold").78f else .80f,.26f)
-    part(images,RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.64f,angle),alpha)
+    val staff=RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.64f,angle)
+    part(images,staff,alpha)
     part(images,grip,alpha)
-    val hand=RigPart(handId,width*.12f,height+height*.025f-rise,width*.47f,handH,.30f,.95f,
-        -pose.sway*1.4f-pose.release*7+pose.anticipation*4)
+    val hand=RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
+        -pose.sway*.7f-pose.guard*12f)
+    val ward=hand.socket(images,.65f,.37f)-Offset(0f,height*.035f)
+    drawWard(ward)
     part(images,hand,alpha)
-    // Same transform for palm and the emission point: they cannot drift apart.
-    return hand.socket(images,.65f,.37f)
+    return RigAnchors(staff.socket(images,.50f,.10f),Offset(width*.50f,height*.82f),ward)
 }
