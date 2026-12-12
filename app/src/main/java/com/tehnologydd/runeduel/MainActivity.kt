@@ -142,13 +142,13 @@ fun RuneDuelApp() {
     var battle by remember { mutableStateOf(progress.newDuel(EnemyKind.DRAGON)) }
     var battleAppearance by remember{mutableStateOf(appearance)}
     fun startDuel(kind:EnemyKind){battleAppearance=appearance;battle=progress.newDuel(kind);combo=RuneCombo()}
-    fun finishTurn(next:BattleState?){
-        if(next==null||battle.outcome!=BattleOutcome.ACTIVE)return
+    fun finishTurn(next:BattleState?):Boolean{
+        if(next==null||battle.outcome!=BattleOutcome.ACTIVE)return false
         if(next.outcome!=BattleOutcome.ACTIVE){
             val updated=progress.settle(next.enemyKind,next.outcome)
-            if(!persist(updated))return
+            if(!persist(updated))return false
         }
-        battle=next;combo=RuneCombo()
+        battle=next;combo=RuneCombo();return true
     }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
@@ -316,7 +316,7 @@ internal enum class RuneCategory(val title:String,val symbol:String,val tint:Col
 
 @Composable
 private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onCombo:(RuneCombo)->Unit,
-                       battle:BattleState,onCast:()->Unit,onPass:()->Unit,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier:Modifier,progress:MageProgress) {
+                       battle:BattleState,onCast:()->Boolean,onPass:()->Boolean,onRestart:()->Unit,onEnemy:(EnemyKind)->Unit,modifier:Modifier,progress:MageProgress) {
     val strokes=remember{mutableStateListOf<List<Offset>>()}
     var current by remember{mutableStateOf<List<Offset>>(emptyList())}
     var categoryName by rememberSaveable{mutableStateOf(RuneCategory.ATTACK.name)}
@@ -362,7 +362,8 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
             if(wasOpen)delay(310)
             reset()
             playing=true
-            if(pass)onPass() else onCast()
+            val accepted=if(pass)onPass() else onCast()
+            if(!accepted){playing=false;feedback="Не удалось выполнить ход";sheetOpen=wasOpen}
             pendingCast=false
         }
     }
