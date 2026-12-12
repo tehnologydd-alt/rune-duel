@@ -42,6 +42,14 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val report by rememberUpdatedState(onPlaying)
     val context=LocalContext.current
     val artRevision=LocalArtRevision.current
+    val equipment=LocalMageAppearance.current
+    val mageParts=remember(context,artRevision){RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to it}}.toMap()}
+    val enemyParts=remember(context,artRevision,battle.enemyKind){RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap()}
+    val clock=remember{mutableFloatStateOf(0f)}
+    LaunchedEffect(Unit){
+        val start=withFrameNanos{it}
+        while(true){withFrameNanos{clock.floatValue=((it-start)%60_000_000_000L)/1_000_000_000f}}
+    }
     val backdrop=remember(context,artRevision){loadArt(context,"art/arena.webp")}
     val hands=remember(context,artRevision){loadArt(context,"art/mage_foreground.png")}
     val hand=remember(context,artRevision){loadArt(context,"art/mage_hand.png")}
@@ -61,24 +69,41 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
             val p=phase.value;val e=effect
+            val time=clock.floatValue
+            val enemyAttack=e?.fromEnemy==true
+            val enemyHit=e?.fromEnemy==false&&e.toEnemy
+            val mageAttack=e?.fromEnemy==false
+            val mageHit=e?.fromEnemy==true&&!e.toEnemy
+            val enemyPose=RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f))
+            val magePose=RigMotion.pose(time,p,mageAttack,mageHit,battle.mage.hp==0&&(!mageHit||p>.9f))
             val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
             val mageScale=unit*2.1f;val enemyScale=unit*1.2f
             val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
             val ep=Offset(w*.53f,h*.66f-if(e?.toEnemy==true&&!e.fromEnemy)impact*8*unit else 0f)
-            if(enemySprite!=null){
+            val rigHeight=min(h*.47f,w*.79f)
+            val rigDrawn=drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit)
+            if(!rigDrawn && enemySprite!=null){
                 val sh=min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
-            }else withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
+            }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
             if(battle.enemy.shield>0)ward(ep-Offset(0f,49*enemyScale),49*enemyScale,Color(0xFF72AFFF),.45f)
             val firstPerson=hand!=null&&staff!=null
             val handH=if(hand!=null)min(h*.37f,w*.32f*hand.height/hand.width)else 0f
             val handW=if(hand!=null)handH*hand.width/hand.height else 0f
             val handTop=Offset(0f,h-handH)
             val alpha=if(battle.mage.hp==0).4f else 1f
-            if(firstPerson&&hand!=null&&staff!=null){
+            val rigHand=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand)
+            if(rigHand!=null){
+                val glow=Color(0xFF64E5FF)
+                val radius=min(w*.18f,h*.17f).coerceAtLeast(1f)
+                drawCircle(glow.copy(alpha=.18f+magePose.anticipation*.2f),radius,rigHand,style=Stroke(5*unit))
+                drawCircle(glow.copy(alpha=.65f),radius,rigHand,style=Stroke(1.5f*unit))
+                drawCircle(glow.copy(alpha=.4f),radius*.84f,rigHand,style=Stroke(unit))
+                repeat(16){i->val a=i*PI/8+time*.25;val q=rigHand+Offset((cos(a)*radius*.92f).toFloat(),(sin(a)*radius*.92f).toFloat());drawCircle(glow,1.2f*unit,q)}
+            }else if(firstPerson&&hand!=null&&staff!=null){
                 val staffH=min(h*.66f,w*.32f*staff.height/staff.width)
                 val staffW=staffH*staff.width/staff.height
                 val circleCenter=handTop+Offset(handW*.55f,handH*.40f)
@@ -96,8 +121,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 drawArt(hands,Offset(0f,h-hh),Size(w,hh),if(battle.mage.hp==0).4f else 1f)
             }else withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             if(battle.mage.shield>0)ward(mp-Offset(0f,59*mageScale),51*mageScale,Color(0xFF72AFFF),.40f)
-            val mageHand=if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
-            val enemyCore=if(enemySprite!=null)ep-Offset(0f,min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
+            val mageHand=rigHand?:if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
+            val enemyCore=if(rigDrawn)ep-Offset(0f,rigHeight*.51f) else if(enemySprite!=null)ep-Offset(0f,min(h*.37f,w*.63f*enemySprite.height/enemySprite.width)*.52f) else ep-Offset(0f,60*enemyScale)
             if(e!=null) {
                 val from=if(e.fromEnemy)enemyCore else mageHand
                 val target=if(e.toEnemy)enemyCore else mp-Offset(0f,62*mageScale)
