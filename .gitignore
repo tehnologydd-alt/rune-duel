@@ -5,3 +5,8 @@ local.properties
 **/build/
 *.jks
 *.keystore
+
+*.p12
+*.pfx
+*signing-secret.txt
+dist/
