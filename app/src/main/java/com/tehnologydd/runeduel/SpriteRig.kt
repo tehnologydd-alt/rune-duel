@@ -66,8 +66,9 @@ private fun DrawScope.part(images:Map<String,ImageBitmap>,p:RigPart,alpha:Float,
     }){
         val x=p.x-p.px*w;val y=p.y-p.py*h
         clipRect(left=x-1,top=y+h*lowerSlice-1,right=x+w+1,bottom=y+h+1){
-            drawImage(im,dstOffset=IntOffset(x.roundToInt(),y.roundToInt()),
-                dstSize=IntSize(w.roundToInt().coerceAtLeast(1),h.roundToInt().coerceAtLeast(1)),alpha=alpha,filterQuality=FilterQuality.Medium)
+            withTransform({translate(x,y);scale(w/im.width,h/im.height,Offset.Zero)}){
+                drawImage(im,alpha=alpha,filterQuality=FilterQuality.Medium)
+            }
         }
     }
 }
@@ -92,20 +93,24 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     val b=pose.breathe;val a=pose.anticipation;val r=pose.release;val hitP=pose.recoil
     val body=150f
     val y=0f
-    val turn=pose.sway*.38f-a*2f+r*3f-hitP*4f+pose.fall*24f
-    val root=feet-Offset(150*k,300*k)+Offset((r*3f-hitP*4f)*k,0f)
+    val turn=pose.sway*.12f-a*.8f+r*1.3f-hitP*1.8f+pose.fall*24f
+    val root=feet-Offset(150*k,300*k)+Offset((r*2f-hitP*2f)*k,0f)
     val pivot=Offset(150f,280f)
+    val breathScale=if(kind==EnemyKind.DRAGON)1f else 1f+b*.012f-a*.012f+r*.009f-pose.guard*.014f
+    val bodyPivot=Offset(150f,300f)
+    fun breathing(p:Offset)=Offset(p.x,bodyPivot.y+(p.y-bodyPivot.y)*breathScale)
     val alpha=1f-pose.fall*.50f
     var cast=Offset(body,125f+y);var impact=Offset(body,155f+y);var guardPoint:Offset?=null
     val g=pose.guard
     val prefix=kind.name.lowercase()+"/"
-    fun world(p:Offset)=root+rotatePoint(p,pivot,turn)*k
+    fun world(p:Offset)=root+rotatePoint(breathing(p),pivot,turn)*k
     fun adjusted(p:RigPart,parentAngle:Float=0f)=calibration.adjust(prefix+p.id,p,parentAngle=parentAngle,world=::world,worldAngle=turn)
     fun socket(p:RigPart,u:Float,v:Float)=calibration.socket(prefix+p.id,p,images,u,v)
     withTransform({
         translate(root.x,root.y)
         scale(k,k,Offset.Zero)
         rotate(turn,pivot)
+        scale(1f,breathScale,bodyPivot)
     }){
         fun p(id:String,x:Float,yy:Float,w:Float,h:Float,px:Float=.5f,py:Float=.5f,angle:Float=0f,mirror:Boolean=false):RigPart {
             val item=adjusted(RigPart(id,x,yy,w,h,px,py,angle,mirror))
@@ -135,8 +140,8 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 p("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f)
                 p("torso_front",body,158f+y,145f,125f)
                 // One transform per arm and weapon. Grip is the center of the actual fist.
-                val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, a*17+r*34-hitP*3))
-                val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, g*36))
+                val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, b*.9f-a*12f+r*25f-hitP*4f))
+                val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, -b*.65f+g*31f))
                 val grip=socket(left,.65f,.90f)
                 part(images,left,alpha)
                 val hammer=adjusted(RigPart("hammer",grip.x,grip.y,74f,158f,.50f,.70f,left.angle-58f),left.angle)
@@ -152,11 +157,11 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 impact=Offset(body,158f+y)
             }
             EnemyKind.WITCH->{
-                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,-r*1.5f)
+                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,b*.6f-r*1.5f)
                 p("robe_01",body,176f+y,127f,132f,.5f,.12f,0f)
                 p("torso_02",body,140f+y,85f,104f)
-                val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,a*18+r*30))
-                val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,g*108f))
+                val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,b*1.1f-a*10f+r*21f))
+                val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,-b*.8f+g*76f))
                 val grip=socket(left,.12f,.86f)
                 part(images,left,alpha)
                 val staff=adjusted(RigPart("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,left.angle-17f),left.angle)
@@ -182,17 +187,17 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     val handH=min(height*.42f,width*.57f)
     val gripH=min(height*.34f,width*.45f)
     val staffH=min(height*.78f,width*1.35f)
-    val angle=pose.sway*.65f-pose.release*12f+pose.anticipation*6f+pose.recoil*3f
+    val angle=pose.sway*.45f-pose.release*8f+pose.anticipation*5f+pose.recoil*2f
     fun adjusted(p:RigPart,parentAngle:Float=0f)=calibration.adjust("mage/"+p.id,p,unit=width/300f,parentAngle=parentAngle)
     fun socket(p:RigPart,u:Float,v:Float)=calibration.socket("mage/"+p.id,p,images,u,v)
-    val grip=adjusted(RigPart(gripId,width*.91f,height+height*.025f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true))
+    val grip=adjusted(RigPart(gripId,width*.91f,height+height*.025f+pose.breathe*height*.003f-pose.release*height*.018f,width*.36f,gripH,.30f,.97f,angle,mirror=true))
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
     val gripPoint=socket(grip,if(gripId=="grip_hand_gold").735f else .755f,.22f)
     val staff=adjusted(RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,grip.angle),grip.angle)
     part(images,grip,alpha)
     part(images,staff,alpha)
     gripFingers("mage",grip,images,alpha,calibration,unit=width/300f)
-    val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
+    val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f+pose.breathe*height*.004f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
         -pose.sway*.7f-pose.guard*12f))
     val ward=socket(hand,.65f,.37f)-Offset(0f,height*.035f)
     drawWard(ward)
