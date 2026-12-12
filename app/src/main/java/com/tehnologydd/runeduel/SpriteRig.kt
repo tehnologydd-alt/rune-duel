@@ -144,8 +144,8 @@ private fun DrawScope.modularWeapon(
     val y=JointCatalog.gripY(id)
     val band=JointCatalog.gripBand(id)
     val center=weapon.socket(images,.5f,y)
-    val grip=cal.adjust("$actor/${id}_grip",attachedPart(weapon,id+"_grip",center,.5f,y,0f),
-        unit=unit,parentAngle=weapon.angle,world=world,worldAngle=worldAngle)
+    // The held grip is fixed to the weapon root; only the two ends are editable.
+    val grip=attachedPart(weapon,id+"_grip",center,.5f,y,0f)
     fun end(suffix:String,v:Float):RigPart {
         val pivot=grip.socket(images,.5f,v)
         return cal.adjust("$actor/${id}_$suffix",attachedPart(grip,id+"_"+suffix,pivot,.5f,v,0f),
@@ -153,7 +153,7 @@ private fun DrawScope.modularWeapon(
     }
     val tip=end("tip",y-band)
     val tail=end("tail",y+band)
-    painter.add(tail,if(cal.profile.containsKey("$actor/${tail.id}"))tail.id else id);painter.add(tip,if(cal.profile.containsKey("$actor/${tip.id}"))tip.id else id);painter.add(grip,if(cal.profile.containsKey("$actor/${grip.id}"))grip.id else id)
+    painter.add(tail,if(cal.profile.containsKey("$actor/${tail.id}"))tail.id else id);painter.add(tip,if(cal.profile.containsKey("$actor/${tip.id}"))tip.id else id);painter.add(grip,id)
     return tip
 }
 
@@ -274,6 +274,34 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     return RigAnchors(world(cast),world(impact),world(guardPoint?:impact))
 }
 
+/** Two real weapon halves attach to opposite ends of the original painted
+ * shaft. No separate fingers or overlapping full staff is drawn over the fist. */
+private fun DrawScope.heroWeaponHalves(
+    hand:RigPart,staff:RigPart,images:Map<String,ImageBitmap>,cal:RigCalibration,painter:RigPainter,unit:Float
+):RigPart {
+    val id=staff.id
+    if(id+"_tip" !in images||id+"_tail" !in images){
+        painter.add(staff)
+        return staff
+    }
+    val x=JointCatalog.heroGripX(hand.id)
+    val top=hand.socket(images,x,JointCatalog.HERO_GRIP_TOP)
+    val bottom=hand.socket(images,x,JointCatalog.HERO_GRIP_BOTTOM)
+    val axis=bottom-top
+    val angle=atan2(-axis.x,axis.y)*180f/PI.toFloat()
+    val y=JointCatalog.gripY(id)
+    val band=JointCatalog.gripBand(id)
+    fun half(suffix:String,at:Offset,v:Float):RigPart {
+        val item=staff.copy(id=id+"_"+suffix,x=at.x,y=at.y,px=.5f,py=v,angle=angle,mirror=false)
+        return cal.adjust("mage/${item.id}",item,unit=unit,parentAngle=angle)
+    }
+    val upper=half("tip",top,y-band)
+    val lower=half("tail",bottom,y+band)
+    painter.add(upper)
+    painter.add(lower)
+    return upper
+}
+
 internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,height:Float,pose:RigPose,staffId:String,handId:String,calibration:RigCalibration=RigCalibration(),drawWard:(Offset)->Unit={}):RigAnchors?{
     val gripId=if(handId=="cast_hand_gold"||handId=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
     if(!images.keys.containsAll(listOf(handId,gripId,staffId)))return null
@@ -290,11 +318,14 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
     // The PNG already includes a short shaft. Align the independent staff to its centerline.
     // Restore the approved original right-arm silhouette and wrist pose.
     val fist=grip
+    val gripPoint=socket(fist,JointCatalog.heroGripX(gripId),.22f)
+    // Preserve the old overall weapon size, but its old free-position/angle
+    // calibration must not pull the two ends away from the fixed hand shaft.
+    val staffScale=calibration.profile["mage/$staffId"]?.scale?:1f
+    val staff=RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f*staffScale,staffH*staffScale,.50f,.61f,fist.angle)
+    val staffTip=heroWeaponHalves(fist,staff,images,calibration,painter,width/300f)
+    // Intact palm and painted short grip are in front of the join.
     painter.add(fist)
-    val gripPoint=legacySocket("mage",grip,fist,images,calibration,if(gripId=="grip_hand_gold").735f else .755f,.22f)
-    val staff=adjusted(RigPart(staffId,gripPoint.x,gripPoint.y,width*.30f,staffH,.50f,.61f,fist.angle),fist.angle)
-    val staffTip=modularWeapon("mage",staff,images,alpha,calibration,painter,unit=width/300f)
-    gripFingers("mage",fist,images,alpha,calibration,painter,unit=width/300f)
     val hand=adjusted(RigPart(handId,width*(.12f+pose.guard*.23f),height+height*.025f+pose.breathe*height*.004f-pose.guard*height*.13f-rise*.25f,width*.47f,handH,.30f,.95f,
         -pose.sway*.7f-pose.guard*12f))
     // Ward callback stays behind the raised hand, as in the original renderer.
@@ -307,10 +338,8 @@ internal fun DrawScope.drawMageRig(images:Map<String,ImageBitmap>,width:Float,he
 }
 
 
-/** Remove the shaft painted below the fingers, preserving the sleeve and the grasp.
- * The selected staff is then one continuous layer through the hand. The two source
- * grip images were calibrated individually against their alpha silhouettes.
- */
+/** Trim only the long shaft below the retained grip; never mask the fingers.
+ * The original wrist, palm and short shaft remain one indivisible sprite. */
 internal fun cleanGripShaft(image:ImageBitmap,id:String):ImageBitmap {
     val bitmap=image.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888,true)?:return image
     val w=bitmap.width;val h=bitmap.height
@@ -320,7 +349,7 @@ internal fun cleanGripShaft(image:ImageBitmap,id:String):ImageBitmap {
     bitmap.getPixels(pixels,0,w,0,0,w,h)
     for(y in 0 until h){
         val v=y.toFloat()/h
-        if(v<.345f)continue
+        if(v<JointCatalog.HERO_GRIP_BOTTOM)continue
         for(x in 0 until w){
             val u=x.toFloat()/w
             if(u in left..right)pixels[y*w+x]=0
