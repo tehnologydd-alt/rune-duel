@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
 }
 
 internal val LocalArtRevision=compositionLocalOf{0}
+internal data class MageAppearance(val staff:String="staff_ice",val hand:String="cast_hand_basic")
+internal val LocalMageAppearance=compositionLocalOf{MageAppearance()}
+private val staffOptions=listOf("staff_ice" to "Ледяной", "staff_fire" to "Огненный", "staff_amethyst" to "Аметистовый", "staff_nature" to "Природный", "staff_skull" to "Некромантский")
+private val handOptions=listOf("cast_hand_basic" to "Базовый", "cast_hand_gold" to "Золотой", "cast_hand_royal" to "Королевский")
 internal val Night = Color(0xFF100B1D)
 internal val Gold = Color(0xFFE3C58D)
 private val Muted = Color(0xFFC0B1CB)
@@ -97,6 +101,9 @@ fun RuneDuelApp() {
         }}
     }
     val prefs = remember(context) { context.getSharedPreferences("rune_settings", 0) }
+    var appearance by remember { mutableStateOf(MageAppearance(
+        prefs.getString("staff","staff_ice")?.takeIf{v->staffOptions.any{it.first==v}}?:"staff_ice",
+        prefs.getString("hand","cast_hand_basic")?.takeIf{v->handOptions.any{it.first==v}}?:"cast_hand_basic")) }
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var effects by remember { mutableStateOf(prefs.getBoolean("effects", true)) }
     val destination = Destination.valueOf(selected)
@@ -104,7 +111,7 @@ fun RuneDuelApp() {
     var battle by remember { mutableStateOf(BattleState()) }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
-      CompositionLocalProvider(LocalArtRevision provides artRevision){
+      CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance){
         Scaffold(
             containerColor = Night,
             bottomBar = {
@@ -151,7 +158,7 @@ fun RuneDuelApp() {
             onDismissRequest = { settings = false },
             title = { Text("Настройки") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingRow("Музыка боя", music) { music = it; prefs.edit().putBoolean("music",it).apply() }
                     SettingRow("Звуковые эффекты", effects) { effects = it; prefs.edit().putBoolean("effects",it).apply() }
                     SettingRow("Подсказка руны", guide) { guide = it }
@@ -160,6 +167,11 @@ fun RuneDuelApp() {
                     Text(artMessage,fontSize=12.sp,color=Muted)
                     Button(onClick={artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing,modifier=Modifier.fillMaxWidth()){Text(if(importing)"Импорт…" else "Установить набор графики ZIP")}
                     Text("Набор хранится на телефоне. Интернет не нужен.",fontSize=11.sp,color=Muted)
+                    HorizontalDivider()
+                    Text("Примерочная мага",color=Gold,fontWeight=FontWeight.Bold)
+                    AppearanceChoice("Посох",appearance.staff,staffOptions){id->appearance=appearance.copy(staff=id);prefs.edit().putString("staff",id).apply()}
+                    AppearanceChoice("Рукав и кисть",appearance.hand,handOptions){id->appearance=appearance.copy(hand=id);prefs.edit().putString("hand",id).apply()}
+                    Text("Визуальные варианты для тестирования. Бонусы и магазин — следующий этап.",fontSize=11.sp,color=Muted)
                     Text("Звук будет подключён на этапе полировки. Настройки звука сохраняются.", color = Muted, fontSize = 12.sp)
                 }
             },
@@ -169,6 +181,19 @@ fun RuneDuelApp() {
     }
 }
 
+@Composable
+private fun AppearanceChoice(label:String,selected:String,items:List<Pair<String,String>>,onChoose:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        Text(label,modifier=Modifier.weight(1f),fontSize=12.sp)
+        Box{
+            OutlinedButton(onClick={expanded=true}){Text(items.firstOrNull{it.first==selected}?.second?:selected,fontSize=12.sp)}
+            DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+                items.forEach{(id,name)->DropdownMenuItem(text={Text(name)},onClick={expanded=false;onChoose(id)})}
+            }
+        }
+    }
+}
 @Composable
 private fun SettingRow(label: String, checked: Boolean, onChange: (Boolean)->Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
