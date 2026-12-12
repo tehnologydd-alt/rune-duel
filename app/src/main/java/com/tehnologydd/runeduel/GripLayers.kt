@@ -40,8 +40,13 @@ internal object GripMasks {
 internal fun prepareGripLayers(actor:String,source:Map<String,ImageBitmap>):Map<String,ImageBitmap> {
     val result=source.toMutableMap()
     for((id,original) in source){
+        if(actor=="mage"&&id.startsWith("grip_hand_")){
+            // The approved hand is one bitmap, including all fingers and the short held shaft.
+            result[id]=cleanGripShaft(original,id)
+            continue
+        }
         val polygon=GripMasks.forPart(actor,id)?:continue
-        val image=if(actor=="mage")cleanGripShaft(original,id) else original
+        val image=original
         val bitmap=image.asAndroidBitmap()
         val w=bitmap.width;val h=bitmap.height
         val mask=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
