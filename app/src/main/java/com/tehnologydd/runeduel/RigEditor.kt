@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clipToBounds
 import com.tehnologydd.runeduel.domain.EnemyKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,21 +112,32 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         }
     }
     val pose=RigMotion.pose(0f,if(motion==PreviewMotion.IDLE)0f else phase,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,false,motion==PreviewMotion.GUARD)
-    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(color=Night,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxSize().safeDrawingPadding()){
-            Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-              Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    BackHandler(onBack=onClose)
+    Scaffold(containerColor=Night,contentWindowInsets=WindowInsets.safeDrawing,topBar={
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Конструктор",color=Gold,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                     TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Увеличить",fontSize=11.sp)}
                     TextButton(onClick=onClose){Text("Закрыть",fontSize=11.sp)}
                 }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Button(onClick={if(onApply(draft))message="Вся карта сохранена и применена" else message="Не удалось сохранить"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text("Сохранить всю карту",fontSize=12.sp)}
+                    OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text("Экспорт JSON",fontSize=12.sp)}
+                }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text(message,fontSize=10.sp,color=Gold,maxLines=2,modifier=Modifier.weight(1f))
+                    TextButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
+                }
+                HorizontalDivider(color=Gold.copy(alpha=.4f))
+        }
+    }){insets->
+        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={actor=item;playing=false;motion=PreviewMotion.IDLE},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
                 }
                 if(fullPreview)EditorChoice("Деталь",selected,keys){selected=it}
                 if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
-                Canvas(Modifier.fillMaxWidth().height(if(fullPreview)480.dp else 280.dp).background(Color(0xFF151322),RoundedCornerShape(8.dp))
+                Canvas(Modifier.fillMaxWidth().height(if(fullPreview)480.dp else 280.dp).clipToBounds().background(Color(0xFF151322),RoundedCornerShape(8.dp))
                     .border(1.dp,Gold.copy(alpha=.65f),RoundedCornerShape(8.dp))
                     .pointerInput(Unit){
                         detectDragGestures{change,amount->
@@ -204,15 +215,12 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         TextButton(onClick={confirmReset=true}){Text("Сброс всего",fontSize=11.sp)}
                     }
                 }
-              }
                 HorizontalDivider(color=Gold.copy(alpha=.4f))
-                Text(message,fontSize=11.sp,color=Gold,maxLines=2)
-                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    OutlinedButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
-                    OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Экспорт JSON",fontSize=11.sp)}
-                    Button(onClick={if(onApply(draft))message="Сохранено и применено в игре" else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Сохранить",fontSize=12.sp)}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Button(onClick={if(onApply(draft))message="Вся карта сохранена и применена" else message="Не удалось сохранить"},modifier=Modifier.weight(1f)){Text("Сохранить всю карту",fontSize=12.sp)}
+                    OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f)){Text("Экспорт JSON",fontSize=12.sp)}
                 }
-            }
+                Spacer(Modifier.height(8.dp))
         }
     }
     if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить все настройки?")},text={Text("Все правки в редакторе будут удалены. Сохранённая карта изменится только после применения.")},confirmButton={TextButton(onClick={draft=emptyMap();confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
