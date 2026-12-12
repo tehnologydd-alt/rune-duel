@@ -65,7 +65,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
             };"Карта JSON сохранена."}.getOrElse{it.message?:"Ошибка экспорта"}
         }
     }
-    val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+    val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null)scope.launch{
             runCatching{withContext(Dispatchers.IO){
                 val input=context.contentResolver.openInputStream(uri)?:error("Не удалось открыть файл")
@@ -198,7 +198,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 }
                 Text(message,fontSize=11.sp,color=Gold,maxLines=2)
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    OutlinedButton(onClick={import.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
+                    OutlinedButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
                     OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Экспорт JSON",fontSize=11.sp)}
                     Button(onClick={if(onApply(draft))onClose() else message="Не удалось сохранить"},enabled=ready,modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Применить",fontSize=11.sp)}
                 }
