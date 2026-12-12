@@ -55,7 +55,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         EditorActor.GUARDIAN->listOf("head_idle","torso_front","arm_01","arm_03","leg_front_left","leg_front_right","hammer","shield","arm_01_fingers")
         EditorActor.WITCH->listOf("head_idle","hood_01","torso_02","robe_01","cloak_01","arm_01","arm_02","staff_ice","arm_01_fingers")
     }
-    val keys=parts.map{prefix+it}
+    val keys=parts.flatMap{id->listOf(id)+JointCatalog.segments(actor.name.lowercase(),id)}.distinct().map{prefix+it}
     LaunchedEffect(keys){if(selected !in keys)selected=keys.first()}
     val a=draft[selected]?:RigAdjustment()
     fun set(value:RigAdjustment){draft=draft+(selected to value.bounded())}
@@ -213,7 +213,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     if(!selected.endsWith("_fingers")){
                         EditSlider("Точка хвата / эффекта X",a.socketX,-1f..1f){set(a.copy(socketX=it))}
                         EditSlider("Точка хвата / эффекта Y",a.socketY,-1f..1f){set(a.copy(socketY=it))}
-                    }else Text("Пальцы всегда поверх оружия. Перемести их на рукоять; они наследуют движение кисти.",fontSize=11.sp,color=Gold)
+                    }else Text("Пальцы всегда поверх рукояти. Кисть, держак и окончания оружия имеют отдельные крепления.",fontSize=11.sp,color=Gold)
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Checkbox(checked=a.flip,onCheckedChange={set(a.copy(flip=it))});Text("Отразить",fontSize=12.sp,modifier=Modifier.weight(1f))
                         
@@ -234,12 +234,24 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить все настройки?")},text={Text("Все правки в редакторе будут удалены. Сохранённая карта изменится только после применения.")},confirmButton={TextButton(onClick={draft=emptyMap();confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
 }
 
-private fun partLabel(id:String):String=when(id.substringAfterLast('/')){
+private fun partLabel(id:String):String {
+    val key=id.substringAfterLast('/')
+    val label=when{
+        key.endsWith("_lower")->if(key.startsWith("leg_"))"Голень · " else "Предплечье · "
+        key.endsWith("_hand")->if(key.startsWith("leg_"))"Стопа · " else "Кисть · "
+        key.endsWith("_grip")->"Держак · "
+        key.endsWith("_tip")->"Верх оружия · "
+        key.endsWith("_tail")->"Низ древка · "
+        else->null
+    }
+    if(label!=null)return label+partLabel(key.substringBeforeLast('_'))
+    return when(key){
     "grip_hand_basic_fingers","grip_hand_gold_fingers","arm_01_fingers"->"Пальцы поверх рукояти"
     "head_idle"->"Голова";"torso_front","torso_02"->"Корпус";"arm_01"->"Рука с оружием";"arm_02","arm_03"->"Защитная рука"
     "leg_front_left"->"Левая нога";"leg_front_right"->"Правая нога";"shield"->"Щит";"hammer"->"Молот";"hood_01"->"Капюшон";"robe_01"->"Юбка";"cloak_01"->"Плащ"
     "staff_ice"->"Ледяной посох";"staff_fire"->"Огненный посох";"staff_amethyst"->"Аметистовый посох";"staff_nature"->"Природный посох";"staff_skull"->"Посох черепа"
-    "grip_hand_basic","grip_hand_gold"->"Правая кисть";"cast_hand_basic"->"Базовая левая кисть";"cast_hand_gold"->"Золотая левая кисть";"cast_hand_royal"->"Королевская левая кисть";else->id
+    "grip_hand_basic","grip_hand_gold"->"Правая рука";"cast_hand_basic"->"Базовая левая рука";"cast_hand_gold"->"Золотая левая рука";"cast_hand_royal"->"Королевская левая рука";else->id
+    }
 }
 @Composable private fun EditorChoice(label:String,selected:String,choices:List<String>,onSelect:(String)->Unit){
     var open by remember{mutableStateOf(false)}
