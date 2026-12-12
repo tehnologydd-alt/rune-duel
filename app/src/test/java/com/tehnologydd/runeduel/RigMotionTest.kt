@@ -40,4 +40,10 @@ class RigMotionTest {
         assertTrue(hit.recoil>0f)
         assertEquals(0f,RigMotion.pose(0f,.40f,false,true,false).recoil,.001f)
     }
+    @Test fun defenseDoesNotTriggerWeaponSwing(){
+        val pose=RigMotion.pose(0f,.5f,false,false,false,true)
+        assertEquals(1f,pose.guard,.001f)
+        assertEquals(0f,pose.release,.001f)
+        assertEquals(0f,RigMotion.pose(0f,1f,false,false,false,true).guard,.001f)
+    }
 }
