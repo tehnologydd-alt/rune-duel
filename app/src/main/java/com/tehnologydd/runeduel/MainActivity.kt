@@ -1,6 +1,11 @@
 package com.tehnologydd.runeduel
 
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +41,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal val LocalArtRevision=compositionLocalOf{0}
 internal val Night = Color(0xFF100B1D)
 internal val Gold = Color(0xFFE3C58D)
 private val Muted = Color(0xFFC0B1CB)
@@ -80,6 +86,16 @@ fun RuneDuelApp() {
     var menu by remember { mutableStateOf(false) }
     var guide by rememberSaveable { mutableStateOf(true) }
     val context = LocalContext.current
+    val artScope=rememberCoroutineScope()
+    var artRevision by remember{mutableIntStateOf(0)}
+    var artMessage by remember{mutableStateOf(if(ArtPack.installed(context))"Графический набор установлен" else "Графический набор не установлен")}
+    var importing by remember{mutableStateOf(false)}
+    val artPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null&&!importing){importing=true;artScope.launch{
+            try{val count=withContext(Dispatchers.IO){ArtPack.install(context.applicationContext,uri)};artRevision++;artMessage="Установлено изображений: $count"}
+            catch(e:Exception){artMessage=e.message?:"Ошибка импорта"}finally{importing=false}
+        }}
+    }
     val prefs = remember(context) { context.getSharedPreferences("rune_settings", 0) }
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var effects by remember { mutableStateOf(prefs.getBoolean("effects", true)) }
@@ -88,6 +104,7 @@ fun RuneDuelApp() {
     var battle by remember { mutableStateOf(BattleState()) }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
+      CompositionLocalProvider(LocalArtRevision provides artRevision){
         Scaffold(
             containerColor = Night,
             bottomBar = {
@@ -104,9 +121,9 @@ fun RuneDuelApp() {
             }
         ) { insets ->
             Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 5.dp)) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        TextButton(onClick={menu=true},contentPadding=PaddingValues(4.dp)){Text("☰",color=Gold,fontSize=22.sp)}
+                        TextButton(onClick={menu=true},modifier=Modifier.height(40.dp),contentPadding=PaddingValues(4.dp)){Text("☰",color=Gold,fontSize=22.sp)}
                         DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                             Destination.entries.forEach{item->DropdownMenuItem(text={Text(item.rune+"  "+item.title)},onClick={selected=item.name;menu=false})}
                         }
@@ -115,7 +132,7 @@ fun RuneDuelApp() {
                         Text("МАГИЧЕСКАЯ ДУЭЛЬ РУН", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         if(destination!=Destination.DUEL) Text("Сказание о Короне Рун", color = Muted, fontSize = 11.sp)
                     }
-                    TextButton(onClick = { settings = true }, contentPadding = PaddingValues(4.dp)) { Text("⚙", fontSize = 23.sp) }
+                    TextButton(onClick = { settings = true }, modifier=Modifier.height(40.dp),contentPadding = PaddingValues(4.dp)) { Text("⚙", fontSize = 23.sp) }
                 }
                 when (destination) {
                     Destination.DUEL -> DuelScreen(guide, { guide = !guide }, combo, {combo=it}, battle,
@@ -138,11 +155,17 @@ fun RuneDuelApp() {
                     SettingRow("Музыка боя", music) { music = it; prefs.edit().putBoolean("music",it).apply() }
                     SettingRow("Звуковые эффекты", effects) { effects = it; prefs.edit().putBoolean("effects",it).apply() }
                     SettingRow("Подсказка руны", guide) { guide = it }
+                    HorizontalDivider()
+                    Text("Графика арены",color=Gold,fontWeight=FontWeight.Bold)
+                    Text(artMessage,fontSize=12.sp,color=Muted)
+                    Button(onClick={artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing,modifier=Modifier.fillMaxWidth()){Text(if(importing)"Импорт…" else "Установить набор графики ZIP")}
+                    Text("Набор хранится на телефоне. Интернет не нужен.",fontSize=11.sp,color=Muted)
                     Text("Звук будет подключён на этапе полировки. Настройки звука сохраняются.", color = Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = { TextButton(onClick = { settings = false }) { Text("Готово") } }
         )
+      }
     }
 }
 
@@ -264,7 +287,7 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                         Text(if(free)"Свободная магия" else rune.name+" · "+rune.description,color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1)
                         Text(if(free)"Распознавание 24 рун" else "${rune.power} силы · ${rune.mana} MP"+(if(rune.kind==MagicKind.ATTACK)" · крит 8%" else ""),color=Muted,fontSize=10.sp)
                     }
-                    TextButton(onClick={free=!free;reset()},contentPadding=PaddingValues(2.dp)){Text(if(free)"Выбор" else "По памяти",fontSize=10.sp)}
+                    TextButton(onClick={free=!free;reset()},modifier=Modifier.height(30.dp),contentPadding=PaddingValues(2.dp)){Text(if(free)"Выбор" else "По памяти",fontSize=10.sp)}
                 }
                 Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                     RuneRail(runes.take(12),index,0,combo.mana,battle.mage.mana,!free,enabled,::selectRune,Modifier.width(50.dp).fillMaxHeight())
@@ -273,12 +296,12 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(if(feedback.isBlank())"Начерти руну" else feedback,color=Muted,fontSize=10.sp,modifier=Modifier.weight(1f),maxLines=1)
-                    TextButton(onClick=toggleGuide,enabled=!free,contentPadding=PaddingValues(2.dp)){Text(if(guide)"Скрыть образец" else "Образец",fontSize=10.sp)}
+                    TextButton(onClick=toggleGuide,enabled=!free,modifier=Modifier.height(28.dp),contentPadding=PaddingValues(2.dp)){Text(if(guide)"Скрыть образец" else "Образец",fontSize=10.sp)}
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    OutlinedButton(onClick={if(strokes.isNotEmpty())strokes.removeAt(strokes.lastIndex);feedback=""},enabled=enabled&&strokes.isNotEmpty(),modifier=Modifier.weight(.8f),contentPadding=PaddingValues(2.dp)){Text("↶",fontSize=17.sp)}
-                    OutlinedButton(onClick={reset()},enabled=enabled&&strokes.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(2.dp)){Text("Очистить",fontSize=10.sp)}
-                    Button(onClick={charge()},enabled=enabled&&strokes.isNotEmpty()&&current.isEmpty()&&combo.runes.size<9,modifier=Modifier.weight(1.9f),contentPadding=PaddingValues(2.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF861447),contentColor=Color.White)){Text("Добавить в комбо",fontSize=11.sp)}
+                    OutlinedButton(onClick={if(strokes.isNotEmpty())strokes.removeAt(strokes.lastIndex);feedback=""},enabled=enabled&&strokes.isNotEmpty(),modifier=Modifier.weight(.8f).height(34.dp),contentPadding=PaddingValues(2.dp)){Text("↶",fontSize=17.sp)}
+                    OutlinedButton(onClick={reset()},enabled=enabled&&strokes.isNotEmpty(),modifier=Modifier.weight(1f).height(34.dp),contentPadding=PaddingValues(2.dp)){Text("Очистить",fontSize=10.sp)}
+                    Button(onClick={charge()},enabled=enabled&&strokes.isNotEmpty()&&current.isEmpty()&&combo.runes.size<9,modifier=Modifier.weight(1.9f).height(34.dp),contentPadding=PaddingValues(2.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF861447),contentColor=Color.White)){Text("Добавить в комбо",fontSize=11.sp)}
                 }
             }
         }
@@ -310,7 +333,7 @@ private fun DuelScreen(guide:Boolean,toggleGuide:()->Unit,combo:RuneCombo,onComb
                 casting(Modifier.weight(1f).fillMaxWidth());bottom(Modifier.fillMaxWidth())
             }
         } else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            scene(Modifier.weight(if(short).8f else 1f).fillMaxWidth())
+            scene(Modifier.weight(if(short)1f else 1.25f).fillMaxWidth())
             if(active&&!playing){casting(Modifier.weight(1f).fillMaxWidth());bottom(Modifier.fillMaxWidth())}
         }
     }
@@ -327,10 +350,10 @@ private fun RuneRail(items:List<RuneSpell>,selected:Int,offset:Int,reserved:Int,
             val chosen=selectedMode&&selected==i+offset
             val affordable=reserved+r.mana<=mana
             val tint=r.tint().copy(alpha=if(affordable)1f else .40f)
-            Column(Modifier.fillMaxWidth().height(47.dp).background(if(chosen)tint.copy(alpha=.23f) else Night,RoundedCornerShape(7.dp))
+            Column(Modifier.fillMaxWidth().height(36.dp).background(if(chosen)tint.copy(alpha=.23f) else Night,RoundedCornerShape(7.dp))
                 .border(if(chosen)2.dp else 1.dp,tint,RoundedCornerShape(7.dp)).clickable(enabled=enabled){onSelect(i+offset)}.padding(2.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                Text(r.glyph,color=tint,fontSize=23.sp,lineHeight=23.sp)
+                Text(r.glyph,color=tint,fontSize=19.sp,lineHeight=19.sp)
                 Text("${r.mana} MP",color=if(affordable)Blue else Muted,fontSize=9.sp,lineHeight=10.sp)
             }
         }
@@ -340,16 +363,16 @@ private fun RuneRail(items:List<RuneSpell>,selected:Int,offset:Int,reserved:Int,
 @Composable
 private fun ArenaHud(f:Combatant,enemy:Boolean,modifier:Modifier){
     Column(modifier.background(Night.copy(alpha=.86f),RoundedCornerShape(8.dp)).border(1.dp,Gold.copy(alpha=.7f),RoundedCornerShape(8.dp)).padding(5.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
-        Text(f.name,color=Gold,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
+        Text(f.name,color=Gold,fontSize=11.sp,lineHeight=12.sp,fontWeight=FontWeight.Bold,maxLines=1)
         Row(verticalAlignment=Alignment.CenterVertically){
             LinearProgressIndicator(progress={f.hp.toFloat()/f.maxHp},modifier=Modifier.weight(1f).height(5.dp),color=if(enemy)Red else Green,trackColor=Panel)
-            Text(" ${f.hp}/${f.maxHp}",fontSize=9.sp,color=Color.White)
+            Text(" ${f.hp}/${f.maxHp}",fontSize=9.sp,lineHeight=10.sp,color=Color.White)
         }
         Row(verticalAlignment=Alignment.CenterVertically){
             LinearProgressIndicator(progress={f.mana.toFloat()/f.maxMana.coerceAtLeast(1)},modifier=Modifier.weight(1f).height(4.dp),color=Blue,trackColor=Panel)
-            Text(" ${f.mana}/${f.maxMana} MP",fontSize=9.sp,color=Blue)
+            Text(" ${f.mana}/${f.maxMana} MP",fontSize=9.sp,lineHeight=10.sp,color=Blue)
         }
-        Text("Щит ${f.shield} · +${f.regen}/ход",color=Muted,fontSize=9.sp,maxLines=1)
+        Text("Щит ${f.shield} · +${f.regen}/ход",color=Muted,fontSize=9.sp,lineHeight=10.sp,maxLines=1)
     }
 }
 
