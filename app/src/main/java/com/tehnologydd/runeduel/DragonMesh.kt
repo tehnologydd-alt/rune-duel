@@ -19,9 +19,9 @@ internal object DragonMesh {
         val head=(1f-v/.55f).coerceIn(0f,1f)*(1f-wing)
         val grounded=(1f-v).coerceIn(0f,1f)
         val breathe=pose.breathe*.008f*grounded
-        val open=pose.anticipation*.035f-pose.release*.044f+pose.breathe*.012f
-        val wingLift=wing*wing*grounded*(pose.breathe*.017f+pose.anticipation*.045f-pose.release*.038f)
-        val dx=x*wing*open*grounded + head*(pose.sway*.007f-pose.recoil*.023f) + pose.fall*grounded*.075f
+        val open=pose.anticipation*.035f-pose.release*.044f+pose.breathe*.012f+pose.secondary*.014f
+        val wingLift=wing*wing*grounded*(pose.breathe*.017f+pose.anticipation*.045f-pose.release*.038f+pose.secondary*.012f)
+        val dx=x*wing*open*grounded + head*(pose.sway*.007f-pose.recoil*.023f+pose.secondary*.012f) + pose.fall*grounded*.075f + pose.lean*.003f*grounded
         val dy=breathe + wingLift + head*(pose.anticipation*.035f-pose.release*.043f+pose.recoil*.033f) + pose.fall*grounded*.16f
         return Offset(u+dx,v+dy)
     }
