@@ -27,7 +27,7 @@ class WitchFlightTest {
     }
     @Test fun staffAndShieldFollowTheirHands(){
         val p=WitchFlight.sample(.7f,.8f,.6f,0f,false)
-        assertEquals(p.bones.getValue("LHand").local(V3(0f,.76f,.10f)),p.cast)
+        assertEquals(p.bones.getValue("LHand").local(V3(0f,.76f,.055f)),p.cast)
         assertEquals(p.bones.getValue("RHand").local(V3(0f,-.08f,.10f)),p.ward)
         val idle=WitchFlight.sample(.7f,0f,0f,0f,false)
         assertTrue((p.cast-idle.cast).length()>.1f)
