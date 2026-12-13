@@ -18,6 +18,10 @@ internal data class V3(val x:Float,val y:Float,val z:Float){
 }
 internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=0f){
     /** Column-major transform, local -Y follows the bone. */
+    fun local(v:V3):V3{
+        val m=matrix()
+        return at+V3(m[0]*v.x+m[4]*v.y+m[8]*v.z,m[1]*v.x+m[5]*v.y+m[9]*v.z,m[2]*v.x+m[6]*v.y+m[10]*v.z)
+    }
     fun matrix():FloatArray{
         val y=down.unit()*-1f
         val forward=V3(0f,0f,1f).yaw(heading)
@@ -50,6 +54,15 @@ internal object GuardianGait {
         val swing=(f-STANCE)/(1f-STANCE)
         return current+(next-current)*smooth(swing)+V3(0f,.12f*sin(swing*PI.toFloat()),0f)
     }
+    private fun footHeading(time:Float,side:Float):Float{
+        val offset=if(side<0f)0f else STEP*.5f
+        val start=floor((time+offset)/STEP)*STEP-offset
+        val f=(time-start)/STEP
+        val first=heading(start+STEP*STANCE*.5f)
+        if(f<=STANCE)return first
+        val next=heading(start+STEP*(1f+STANCE*.5f))
+        return first+(next-first)*smooth((f-STANCE)/(1f-STANCE))
+    }
     /** Two-bone IK: solve in the actual hip/ankle plane, knee bends toward forward. */
     internal fun knee(hip:V3,ankle:V3):V3{
         val delta=ankle-hip
@@ -79,7 +92,7 @@ internal object GuardianGait {
             val k=knee(hip,foot)
             bones[id+"Thigh"]=Bone3(hip,k-hip)
             bones[id+"Shin"]=Bone3(k,foot-k)
-            bones[id+"Foot"]=Bone3(foot,heading= -yaw*.6f)
+            bones[id+"Foot"]=Bone3(foot,heading=footHeading(time,side)-yaw)
             val shoulder=V3(side*.50f,hipY+.65f,0f)
             val swing=sin(time*2f*PI.toFloat()/STEP)*side*.16f
             val upper=V3(side*.18f,-1f,swing+if(side<0f)a*.85f else g*.85f).unit()
@@ -87,8 +100,8 @@ internal object GuardianGait {
             val lower=V3(side*.10f,-1f,swing+if(side<0f)a*2.2f else g*2.6f).unit()
             bones[id+"UpperArm"]=Bone3(shoulder,upper)
             bones[id+"Forearm"]=Bone3(elbow,lower)
-            val fist=elbow+lower*.36f
-            if(side<0f)cast=fist+V3(0f,.28f,.24f) else ward=fist+V3(0f,.12f,.30f)
+            val forearm=bones.getValue(id+"Forearm")
+            if(side<0f)cast=forearm.local(V3(0f,.055f,.275f)) else ward=forearm.local(V3(0f,-.15f,.37f))
         }
         return GuardianPose3(root,yaw,bones,cast,torso+V3(0f,.34f,.30f),ward)
     }
