@@ -28,6 +28,49 @@ import androidx.compose.ui.unit.sp
 import com.tehnologydd.runeduel.domain.*
 import kotlin.math.*
 
+/** A soft ground footprint plus individual planted-foot contacts. All
+ * positions follow the same sampled spatial pose as the 3D character. */
+private fun DrawScope.drawSpatialGroundShadow(frame:GuardianFrame3,kind:EnemyKind){
+    fun patch(local:V3,rx:Float,ry:Float,opacity:Float){
+        val center=frame.ground(local)
+        val unit=frame.groundScale(local)
+        val radius=(rx*unit).coerceAtLeast(.5f)
+        val vertical=(ry/rx).coerceIn(.08f,1f)
+        val brush=Brush.radialGradient(
+            0f to Color.Black.copy(alpha=opacity),
+            .52f to Color.Black.copy(alpha=opacity*.65f),
+            1f to Color.Transparent,
+            center=center,radius=radius
+        )
+        scale(1f,vertical,pivot=center){
+            drawCircle(brush,radius,center)
+        }
+    }
+    val origin=V3(0f,0f,0f)
+    when(kind){
+        EnemyKind.GUARDIAN->patch(origin,.66f,.20f,.27f)
+        EnemyKind.DRAGON->patch(origin,1.20f,.37f,.28f)
+        EnemyKind.WITCH->{
+            val lift=frame.pose.travel.y.coerceAtLeast(0f)
+            val spread=1f+lift*.8f
+            patch(origin,.65f*spread,.20f*spread,.24f/(1f+lift*2f))
+        }
+    }
+    val contacts=when(kind){
+        EnemyKind.GUARDIAN->listOf("LFoot","RFoot")
+        EnemyKind.DRAGON->listOf("FLPaw","FRPaw","HLPaw","HRPaw")
+        EnemyKind.WITCH->emptyList()
+    }
+    for(name in contacts){
+        val foot=frame.pose.bones[name]?.at?:continue
+        // Gait bones are local; include vertical root travel before fading.
+        val lift=(foot.y+frame.pose.travel.y-.12f).coerceAtLeast(0f)
+        val strength=(1f-lift/.16f).coerceIn(0f,1f)
+        val spread=1f+lift*2f
+        if(strength>0f)patch(foot,.22f*spread,.10f*spread,.40f*strength)
+    }
+}
+
 private fun EffectKind.tint()=when(this){
     EffectKind.FIRE->Color(0xFFFF853A);EffectKind.ICE->Color(0xFF8BE4FF)
     EffectKind.LIGHTNING->Color(0xFFFFEB88);EffectKind.SHIELD->Color(0xFF70AAFF)
@@ -98,6 +141,11 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
         Canvas(Modifier.fillMaxSize()){
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(size.width,size.height)
+        }
+        // The arena is a 2D backdrop, so ground contact shadows must be drawn
+        // below the transparent 3D layer, never over the enemy or spell effects.
+        if(enableGuardian3D&&guardianReady)Canvas(Modifier.fillMaxSize()){
+            drawSpatialGroundShadow(guardianFrame(size.width,size.height),battle.enemyKind)
         }
         if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),battle.enemyKind,::guardianFrame){guardianReady=it}
         Canvas(Modifier.fillMaxSize()) {

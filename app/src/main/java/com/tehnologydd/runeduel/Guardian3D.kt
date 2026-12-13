@@ -24,6 +24,9 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
         return Offset(width*.5f+focal*point.x/z,height*.5f-focal*point.y/z)
     }
     val feet get()=project(V3(0f,0f,0f))
+    // Project a local point vertically onto the arena floor before perspective.
+    fun ground(local:V3):Offset=project(V3(local.x,-pose.travel.y,local.z))
+    fun groundScale(local:V3):Float=(focal/(-(origin+pose.world(V3(local.x,-pose.travel.y,local.z))).z).coerceAtLeast(.05f))
     val rigHeight get()=(feet.y-project(V3(0f,modelHeight,0f)).y).coerceAtLeast(1f)
     val anchors get()=RigAnchors(project(pose.cast),project(pose.impact),project(pose.ward))
     fun rootMatrix():FloatArray=Bone3(origin+pose.travel,heading=pose.yaw).matrix()
@@ -108,11 +111,12 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             this.scene=s;this.camera=c
             blendMode=com.google.android.filament.View.BlendMode.TRANSLUCENT
             antiAliasing=com.google.android.filament.View.AntiAliasing.FXAA
-            setShadowingEnabled(false)
+            // Only the key light casts a shadow map; the fill and rim stay cheap.
+            setShadowingEnabled(true)
         }
         fun directional(x:Float,y:Float,z:Float,intensity:Float,r:Float,g:Float,b:Float):Int{
             val entity=EntityManager.get().create()
-            LightManager.Builder(LightManager.Type.DIRECTIONAL).direction(x,y,z).intensity(intensity).color(r,g,b).castShadows(false).build(e,entity)
+            LightManager.Builder(LightManager.Type.DIRECTIONAL).direction(x,y,z).intensity(intensity).color(r,g,b).castShadows(true).build(e,entity)
             s.addEntity(entity);return entity
         }
         // One directional key; local fill and rim remain effective even on
@@ -137,6 +141,14 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         asset=model
         rl.loadResources(model);model.releaseSourceData()
         s.addEntities(model.entities)
+        val rm=e.renderableManager
+        for(entity in model.entities){
+            val instance=rm.getInstance(entity)
+            if(instance!=0){
+                rm.setCastShadows(instance,true)
+                rm.setReceiveShadows(instance,true)
+            }
+        }
         val tm=e.transformManager
         val names=when(kind){
             EnemyKind.DRAGON->DragonGait.jointNames
