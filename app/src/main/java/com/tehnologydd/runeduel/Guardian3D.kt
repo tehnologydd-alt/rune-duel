@@ -74,6 +74,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var fill=0
     private var rim=0
     private var magicLight=0
+    private var ambient:IndirectLight?=null
     private var lightOrigin:V3?=null
     private var lightHeight=0f
     private var material:UbershaderProvider?=null
@@ -105,6 +106,12 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             clearOptions=Renderer.ClearOptions().apply{clear=true;discard=true;clearColor=floatArrayOf(0f,0f,0f,0f)}
         }
         val s=e.createScene();scene=s
+        if(kind==EnemyKind.GUARDIAN){
+            // Diffuse environmental light survives direct-light shadows and fills
+            // the unprojected armor, legs and weapon without changing other enemies.
+            val ibl=IndirectLight.Builder().irradiance(1,floatArrayOf(.85f,.89f,1f)).intensity(28000f).build(e)
+            ambient=ibl;s.indirectLight=ibl
+        }
         cameraEntity=EntityManager.get().create()
         val c=e.createCamera(cameraEntity).apply{
             lookAt(0.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.0)
@@ -149,7 +156,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         fun load(bytes:ByteArray):FilamentAsset{
             val buffer=ByteBuffer.allocateDirect(bytes.size).apply{put(bytes);flip()}
             val candidate=al.createAsset(buffer)?:error("Invalid GLB")
-            try{rl.loadResources(candidate);candidate.releaseSourceData();return candidate}
+            try{rl.loadResources(candidate);e.flushAndWait();candidate.releaseSourceData();return candidate}
             catch(t:Exception){al.destroyAsset(candidate);throw t}
         }
         var regions=projected.regions
@@ -203,7 +210,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             lm.setIntensity(instance,lumens*h*h)
         }
         // Camera faces -Z: fill is in front, rim behind the character.
-        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,240000f)
+        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,275000f)
         else place(fill,-.40f,.66f,.80f,185000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
@@ -283,6 +290,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         runCatching{material?.destroyMaterials();material?.destroy()};material=null
         runCatching{renderView?.let{e.destroyView(it)}};renderView=null
         runCatching{renderer?.let{e.destroyRenderer(it)}};renderer=null
+        runCatching{scene?.indirectLight=null}
+        runCatching{ambient?.let{e.destroyIndirectLight(it)}};ambient=null
         runCatching{scene?.let{e.destroyScene(it)}};scene=null
         for(entity in listOf(light,fill,rim,magicLight)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
         light=0;fill=0;rim=0;magicLight=0;lightOrigin=null;lightHeight=0f

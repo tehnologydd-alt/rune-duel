@@ -1,12 +1,14 @@
 package com.tehnologydd.runeduel
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -29,18 +31,57 @@ internal object GuardianArtworkProjection {
         val a=o.optJSONArray(key)?:return default
         return FloatArray(default.size){a.getDouble(it).toFloat()}
     }
+    internal fun luminance(pixel:Int):Int =
+        (54*((pixel ushr 16) and 255)+183*((pixel ushr 8) and 255)+19*(pixel and 255))/256
+
+    internal fun usablePixel(pixel:Int):Boolean=(pixel ushr 24)>=220&&luminance(pixel)>=12
+
+    // Mild shadow recovery without bleaching the original blue runes or gold.
+    // Keep a common RGB multiplier, avoiding a hue shift.
+    internal fun recoverColor(pixel:Int):Int{
+        val l=luminance(pixel)
+        val gain=1f+.44f*(1f-l/255f).pow(2)
+        fun channel(shift:Int):Int=((((pixel ushr shift) and 255)*gain)+8f*(1f-l/255f)).roundToInt().coerceIn(0,255)
+        return (0xff shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
     private data class Raster(val w:Int,val h:Int,val rgb:IntArray,val distance:IntArray){
         // Do not stretch distant background into the silhouette. Slight edge
         // dilation only removes transparent gutters from the original sprite.
         fun supports(u:Float,v:Float):Boolean{
             if(u !in 0f..1f||v !in 0f..1f)return false
             val x=(u*(w-1)).roundToInt();val y=(v*(h-1)).roundToInt()
-            return distance[y*w+x]<=max(3,min(w,h)/14)
+            return distance[y*w+x]<=max(1,min(w,h)/32)
         }
         fun png():ByteArray{
-            val bitmap=Bitmap.createBitmap(rgb,w,h,Bitmap.Config.ARGB_8888)
-            return try{ByteArrayOutputStream().use{out->check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.toByteArray()}}
-            finally{bitmap.recycle()}
+            // Encode true RGB PNG explicitly: no alpha, premultiplication, ICC
+            // conversion or Android-specific PNG chunks in the embedded GLB.
+            val compressed=ByteArrayOutputStream()
+            DeflaterOutputStream(compressed).use{z->
+                val row=ByteArray(1+w*3)
+                for(y in 0 until h){
+                    for(x in 0 until w){
+                        val p=rgb[y*w+x]
+                        row[1+x*3]=(p ushr 16).toByte()
+                        row[2+x*3]=(p ushr 8).toByte()
+                        row[3+x*3]=p.toByte()
+                    }
+                    z.write(row)
+                }
+            }
+            val bytes=ByteArrayOutputStream()
+            DataOutputStream(bytes).use{out->
+                out.write(byteArrayOf(137.toByte(),80,78,71,13,10,26,10))
+                fun chunk(type:String,data:ByteArray){
+                    val tag=type.toByteArray(Charsets.US_ASCII)
+                    val crc=CRC32().apply{update(tag);update(data)}
+                    out.writeInt(data.size);out.write(tag);out.write(data);out.writeInt(crc.value.toInt())
+                }
+                val header=ByteBuffer.allocate(13).order(ByteOrder.BIG_ENDIAN)
+                header.putInt(w).putInt(h).put(8.toByte()).put(2.toByte()).put(0.toByte()).put(0.toByte()).put(0.toByte())
+                chunk("IHDR",header.array());chunk("IDAT",compressed.toByteArray());chunk("IEND",ByteArray(0))
+            }
+            return bytes.toByteArray()
         }
     }
     private fun raster(context:Context,name:String):Raster?{
@@ -55,7 +96,7 @@ internal object GuardianArtworkProjection {
             val w=bitmap.width;val h=bitmap.height
             val src=IntArray(w*h);bitmap.getPixels(src,0,w,0,0,w,h)
             var x0=w;var y0=h;var x1=-1;var y1=-1
-            for(y in 0 until h)for(x in 0 until w)if((src[y*w+x] ushr 24)>=180){
+            for(y in 0 until h)for(x in 0 until w)if(usablePixel(src[y*w+x])){
                 x0=min(x0,x);x1=max(x1,x);y0=min(y0,y);y1=max(y1,y)
             }
             if(x1-x0<8||y1-y0<8)return null
@@ -67,9 +108,11 @@ internal object GuardianArtworkProjection {
             for(y in 0 until th)for(x in 0 until tw){
                 val p=src[(y0+((y+.5f)*ch/th).toInt().coerceIn(0,ch-1))*w+x0+((x+.5f)*cw/tw).toInt().coerceIn(0,cw-1)]
                 val i=y*tw+x
-                if((p ushr 24)>=180){pixels[i]=p or (0xff shl 24);distance[i]=0;queue[tail++]=i}
+                if(usablePixel(p)){pixels[i]=recoverColor(p);distance[i]=0;queue[tail++]=i}
             }
-            if(tail==0)return null
+            if(tail<tw*th/12||tail==0)return null
+            val mean=queue.take(tail).sumOf{luminance(pixels[it]).toLong()}.toDouble()/tail
+            if(mean<32)return null
             while(head<tail){
                 val i=queue[head++];val x=i%tw;val y=i/tw
                 fun visit(j:Int){if(distance[j]==Int.MAX_VALUE){distance[j]=distance[i]+1;pixels[j]=pixels[i];queue[tail++]=j}}
@@ -192,7 +235,10 @@ internal object GuardianArtworkProjection {
                     val p=geo.world
                     val a=frontTriangle(p[i],p[i+1],p[i+2],p[i+3],p[i+4],p[i+5],p[i+6],p[i+7],p[i+8])
                     val u=bounds.u((p[i]+p[i+3]+p[i+6])/3);val v=bounds.v((p[i+1]+p[i+4]+p[i+7])/3)
-                    val target=if(a&&raster.supports(u,v))front else other
+                    // Require the centroid and most vertices to sample real artwork
+                    // or its very narrow padded border.
+                    val supported=(0..2).count{j->raster.supports(bounds.u(p[i+j*3]),bounds.v(p[i+j*3+1]))}
+                    val target=if(a&&raster.supports(u,v)&&supported>=2)front else other
                     target.add(i/3);target.add(i/3+1);target.add(i/3+2)
                 }
                 Triple(geo,front,other)
@@ -204,8 +250,10 @@ internal object GuardianArtworkProjection {
             val mat=materials.length()
             // Painted source already includes highlights and shadows. Do not
             // stack the procedural normal/cavity maps on top of that artwork.
-            materials.put(json("name" to "Projected "+part.sprite,"pbrMetallicRoughness" to json(
-                "baseColorTexture" to json("index" to tex),"metallicFactor" to 0,"roughnessFactor" to .91)))
+            // The original sprite already has artistic lighting baked in.
+            // Use glTF unlit on these faces only; PBR remains on the other faces.
+            materials.put(json("name" to "Projected "+part.sprite,"extensions" to json("KHR_materials_unlit" to JSONObject()),
+                "pbrMetallicRoughness" to json("baseColorTexture" to json("index" to tex),"metallicFactor" to 0,"roughnessFactor" to 1)))
             for((geo,front,other) in groups){
                 if(front.isEmpty())continue
                 fun split(ids:List<Int>,projected:Boolean):JSONObject{
@@ -227,6 +275,8 @@ internal object GuardianArtworkProjection {
             regions++
         }
         if(regions==0)return Result(original,0)
+        val extensions=model.optJSONArray("extensionsUsed")?:JSONArray().also{model.put("extensionsUsed",it)}
+        if((0 until extensions.length()).none{extensions.optString(it)=="KHR_materials_unlit"})extensions.put("KHR_materials_unlit")
         align()
         val binary=output.toByteArray()
         model.getJSONArray("buffers").getJSONObject(0).put("byteLength",binary.size)

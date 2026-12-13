@@ -307,7 +307,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 }
             }
         }
-        if(enableGuardian3D)Text(if(guardianReady&&guardianArtwork>0)"3D · оригинал $guardianArtwork/3" else if(guardianReady)"3D · прототип" else "3D · загрузка / 2D резерв",color=Gold,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Night.copy(alpha=.65f)).padding(3.dp))
+        if(enableGuardian3D)Text(if(guardianReady&&guardianArtwork>0)"3D · арт $guardianArtwork/3" else if(guardianReady)"3D · прототип" else "3D · загрузка / 2D резерв",color=Gold,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Night.copy(alpha=.65f)).padding(3.dp))
         beat?.let{current->
             Column(Modifier.align(Alignment.TopCenter).padding(top=76.dp).background(Night.copy(alpha=.78f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 current.effects.forEach{e->
