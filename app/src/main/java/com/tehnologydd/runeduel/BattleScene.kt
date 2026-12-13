@@ -37,8 +37,7 @@ private fun EffectKind.tint()=when(this){
 
 @Composable
 internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:Modifier=Modifier.fillMaxWidth().height(208.dp)) {
-    var effect by remember { mutableStateOf<BattleEffect?>(null) }
-    var effectIndex by remember { mutableIntStateOf(-1) }
+    var beat by remember { mutableStateOf<DuelBeat?>(null) }
     val phase=remember { Animatable(0f) }
     val report by rememberUpdatedState(onPlaying)
     val context=LocalContext.current
@@ -73,27 +72,28 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     LaunchedEffect(battle) {
         report(battle.effects.isNotEmpty())
         try {
-            for((index,event) in battle.effects.withIndex()) {
-                phase.snapTo(0f);effectIndex=index;effect=event
-                phase.animateTo(1f,tween(if(event.kind==EffectKind.SHIELD){if(battle.effects.size>6)800 else 1250}else if(battle.effects.size>6)1050 else 1550,easing=LinearEasing))
+            val beats=DuelPlayback.beats(battle.effects)
+            for(next in beats) {
+                phase.snapTo(0f);beat=next
+                phase.animateTo(1f,tween(if(beats.size>6)1100 else 1650,easing=LinearEasing))
             }
-        } finally { effect=null;effectIndex=-1;report(false) }
+        } finally { beat=null;report(false) }
     }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
-            val p=phase.value;val e=effect
+            val p=phase.value
+            val active=beat
+            val me=active?.mage
+            val foe=active?.enemy
             val time=clock.floatValue
-            val shieldEvent=e?.kind==EffectKind.SHIELD
-            val mageShield=ShieldPlayback.value(battle.effects,effectIndex,p,false,battle.mage.shield)
-            val enemyShield=ShieldPlayback.value(battle.effects,effectIndex,p,true,battle.enemy.shield)
-            val enemyAttack=e?.fromEnemy==true&&!shieldEvent
-            val enemyHit=e?.fromEnemy==false&&e.toEnemy&&e.absorbed<e.amount
-            val mageAttack=e?.fromEnemy==false&&!shieldEvent
-            val mageHit=e?.fromEnemy==true&&!e.toEnemy&&e.absorbed<e.amount
-            val enemyBlocking=(shieldEvent&&e?.fromEnemy==true)||(e?.fromEnemy==false&&e.toEnemy&&e.absorbed>0)
-            val mageBlocking=(shieldEvent&&e?.fromEnemy==false)||(e?.fromEnemy==true&&!e.toEnemy&&e.absorbed>0)
+            val enemyAttack=foe!=null&&foe.kind!=EffectKind.SHIELD
+            val mageAttack=me!=null&&me.kind!=EffectKind.SHIELD
+            val enemyHit=me?.let{it.toEnemy&&it.kind!=EffectKind.CONTROL&&it.absorbed<it.amount}==true
+            val mageHit=foe?.let{!it.toEnemy&&it.absorbed<it.amount}==true
+            val enemyBlocking=foe?.kind==EffectKind.SHIELD||me?.absorbed?.let{it>0}==true
+            val mageBlocking=me?.kind==EffectKind.SHIELD||foe?.absorbed?.let{it>0}==true
             fun action(attack:Boolean,hit:Boolean,guard:Boolean)=when{
                 // Partial absorption can still lead to a hit after the shield contact.
                 guard&&(!hit||p<SpellVisuals.CONTACT)->RigAction.GUARD
@@ -122,18 +122,26 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 val raw=RigMotion.pose(0f,authoredPhase,actorAction==RigAction.ATTACK,actorAction==RigAction.HIT,dead,actorAction==RigAction.GUARD)
                 return if(actorAction==RigAction.GUARD)raw.copy(guard=defenseLift(authoredPhase)) else raw
             }
-            val enemyPose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
+            val enemyBasePose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
                 else motion(enemyAction,enemyCustom,enemyPhase,enemyAttack,enemyHit,enemyBlocking,battle.enemy.hp==0&&(!enemyHit||p>.9f))
-            val magePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(!mageHit||p>.9f))
-            val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
+            val mageBasePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(!mageHit||p>.9f))
+            val impact=if(active!=null&&p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
+            val activity=if(active==null)0f else sin(p*PI).toFloat().coerceAtLeast(0f)
+            val movement=ArenaMotion.sample(battle.enemyKind,time,activity,if(enemyHit)impact else 0f,enemyBasePose.fall>.5f)
+            val enemyPose=enemyBasePose.copy(
+                breathe=if(enemyBasePose.fall>0f)0f else sin(time*1.8f),
+                sway=if(enemyBasePose.fall>0f)0f else sin(time*1.05f),
+                lean=movement.lean,stride=movement.stride*(1f-.55f*activity),secondary=movement.secondary*(1f-.65f*activity))
+            val magePose=mageBasePose.copy(breathe=if(mageBasePose.fall>0f)0f else sin(time*1.8f),sway=if(mageBasePose.fall>0f)0f else sin(time*1.05f))
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
             val isDragonEnemy=battle.enemyKind==EnemyKind.DRAGON
             val mageScale=unit*2.1f;val enemyScale=unit*1.02f*(if(isDragonEnemy)1f else .82f)*ArenaPerspective.characterScale(battle.enemyKind)
-            val mp=Offset(w*.29f,h*.99f+if(e?.toEnemy==false&&e.fromEnemy)impact*13*unit else 0f)
-            val ep=ArenaPerspective.enemyFeet(w,h,battle.enemyKind)
-            val rigHeight=ArenaPerspective.enemyHeight(w,h,battle.enemyKind)
-            val dragonBounds=ArenaPerspective.dragonBounds(w,h)
+            val mp=Offset(w*.29f,h*.99f+if(mageHit)impact*13*unit else 0f)
+            val ep=ArenaPerspective.enemyFeet(w,h,battle.enemyKind)+Offset(w*movement.x,h*movement.y)
+            val rigHeight=ArenaPerspective.enemyHeight(w,h,battle.enemyKind)*movement.depth
+            val originalDragonBounds=ArenaPerspective.dragonBounds(w,h)
+            val dragonBounds=Size(originalDragonBounds.width*movement.depth,originalDragonBounds.height*movement.depth)
             val dome=enemyDome(ep,rigHeight,w,h,isDragonEnemy)
             val enemyBarrier=if(enemyBlocking){if(isDragonEnemy)barrierEnvelope(p) else frontalOpacity(p)} else 0f
             val enemyTint=when(battle.enemyKind){
@@ -141,7 +149,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 EnemyKind.GUARDIAN->Color(0xFFB6E8DC)
                 EnemyKind.WITCH->Color(0xFFA7C4FF)
             }
-            val ripple=if(e!=null&&e.absorbed>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
+            val enemyRipple=if((me?.absorbed?:0)>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
+            val mageRipple=if((foe?.absorbed?:0)>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,false)
             val anchors=if(dragonArt!=null)drawDragonMesh(dragonArt,ep,dragonBounds.width,dragonBounds.height,enemyPose)
                 else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,enemyCalibration)
@@ -153,8 +162,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
             val enemyFront=enemyFrontWard(ep,rigHeight,anchors?.ward?:ep-Offset(0f,rigHeight*.48f),w)
             val enemyWard=if(isDragonEnemy)dome.surface(.52f,(PI*.5).toFloat()) else enemyFront.contact
-            if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,true,if(e?.toEnemy==true)ripple else 0f)
-            else drawFrontWard(enemyFront,enemyTint,enemyBarrier,time,if(e?.toEnemy==true)ripple else 0f,growth=frontalGrowth(p))
+            if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,true,enemyRipple)
+            else drawFrontWard(enemyFront,enemyTint,enemyBarrier,time,enemyRipple,growth=frontalGrowth(p))
             val firstPerson=hand!=null&&staff!=null
             val handH=if(hand!=null)min(h*.37f,w*.32f*hand.height/hand.width)else 0f
             val handW=if(hand!=null)handH*hand.width/hand.height else 0f
@@ -170,7 +179,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 ep.y-fittedHeight*.60f
             }else h*.40f
             val heroFront=heroFrontWard(w,h,fallbackHand,neckY)
-            drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
+            drawFrontWard(heroFront,heroTint,mageBarrier,time,mageRipple,growth=frontalGrowth(p))
             val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,mageCalibration)
             val mageWard=heroFront.contact
             if(mageRig==null&&firstPerson&&hand!=null&&staff!=null){
@@ -184,7 +193,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }else if(mageRig==null)withTransform({translate(mp.x,mp.y);scale(mageScale,mageScale,Offset.Zero)}){backMage(battle.mage.hp==0)}
             val mageHand=mageRig?.ward?:if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else if(hands!=null)Offset(w*.24f,h*.73f) else mp+Offset(45*mageScale,-84*mageScale)
             val enemyCore=if(anchors!=null)anchors.impact else if(enemySprite!=null)ep-Offset(0f,(ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)*ArenaPerspective.characterScale(battle.enemyKind))*.52f) else ep-Offset(0f,60*enemyScale)
-            if(e!=null) {
+            for(e in active?.effects.orEmpty()) {
                 val mageWeapon=mageRig?.cast?:if(firstPerson&&staff!=null){
                     val sh=min(h*.66f,w*.32f*staff.height/staff.width)
                     Offset(w-sh*staff.width/staff.height*.5f,h-sh*.90f)
@@ -225,14 +234,18 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 }
             }
         }
-        if(effect!=null) {
-            val e=effect!!
-            Text(e.label+(if(e.critical)" · КРИТ!" else ""),color=e.kind.tint(),fontSize=14.sp,fontWeight=FontWeight.Bold,
-                modifier=Modifier.align(Alignment.TopCenter).padding(top=76.dp).background(Night.copy(alpha=.8f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp))
-            if(phase.value>.59f || e.fromEnemy==e.toEnemy) {
-                val sign=when(e.kind){EffectKind.HEAL,EffectKind.SHIELD,EffectKind.BOOST->"+";EffectKind.CONTROL->"↓";else->"−"}
-                Text(if(e.absorbed>0)"Щит −${e.absorbed}"+(if(e.amount>e.absorbed)" · HP −${e.amount-e.absorbed}" else "") else sign+e.amount,color=e.kind.tint(),fontSize=25.sp,fontWeight=FontWeight.Bold,
-                    modifier=Modifier.align(if(e.toEnemy)Alignment.CenterEnd else Alignment.BottomCenter).padding(24.dp).offset(y=(-55*phase.value).dp))
+        beat?.let{current->
+            Column(Modifier.align(Alignment.TopCenter).padding(top=76.dp).background(Night.copy(alpha=.78f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                current.effects.forEach{e->
+                    Text((if(e.fromEnemy)"Враг: " else "Маг: ")+e.label+(if(e.critical)" · КРИТ!" else ""),color=e.kind.tint(),fontSize=12.sp,fontWeight=FontWeight.Bold)
+                }
+            }
+            current.effects.forEach{e->
+                if(phase.value>.59f||e.fromEnemy==e.toEnemy){
+                    val sign=when(e.kind){EffectKind.HEAL,EffectKind.SHIELD,EffectKind.BOOST->"+";EffectKind.CONTROL->"↓";else->"−"}
+                    Text(if(e.absorbed>0)"Щит −${e.absorbed}"+(if(e.amount>e.absorbed)" · HP −${e.amount-e.absorbed}" else "") else sign+e.amount,color=e.kind.tint(),fontSize=22.sp,fontWeight=FontWeight.Bold,
+                        modifier=Modifier.align(if(e.toEnemy)Alignment.CenterEnd else Alignment.BottomCenter).padding(24.dp).offset(y=(-55*phase.value).dp))
+                }
             }
         }
     }
