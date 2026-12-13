@@ -202,10 +202,11 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val pose=if(motion==PreviewMotion.GUARD)basePose.copy(guard=defenseLift(phase)) else basePose
     BackHandler(onBack=onClose)
     var fileMenu by remember{mutableStateOf(false)}
+    var quickParameter by remember(selected,poseEditing){mutableStateOf("Угол")}
     Scaffold(containerColor=Night,contentWindowInsets=WindowInsets.safeDrawing,topBar={
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=6.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically){
             Text("Конструктор",color=Gold,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1)
-            TextButton(onClick={fullPreview=!fullPreview},contentPadding=PaddingValues(horizontal=5.dp)){Text(if(fullPreview)"Больше настроек" else "Больше кадр",fontSize=10.sp)}
+            TextButton(onClick={fullPreview=!fullPreview},contentPadding=PaddingValues(horizontal=5.dp)){Text(if(fullPreview)"Больше настроек" else "Больше кадра",fontSize=10.sp)}
             Box{
                 TextButton(onClick={fileMenu=true},contentPadding=PaddingValues(horizontal=5.dp)){Text("Карта ▾",fontSize=11.sp)}
                 DropdownMenu(expanded=fileMenu,onDismissRequest={fileMenu=false}){
@@ -342,11 +343,26 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 Column(paneModifier,verticalArrangement=Arrangement.spacedBy(2.dp)){
                     // The selected part and angle remain visible while other settings scroll.
                     EditorChoice("Деталь",selected,keys){selected=it}
+                    val parameter=if(manual)quickParameter else "Угол"
+                    val quickValue=when(parameter){"X"->a.dx;"Y"->a.dy;"Размер"->a.scale;else->a.angle}
+                    val quickRange=when(parameter){"X","Y"->-150f..150f;"Размер"->.35f..2.5f;else->-180f..180f}
+                    val step=if(parameter=="Размер").01f else 1f
+                    fun changeQuick(value:Float){
+                        val v=value.coerceIn(quickRange.start,quickRange.endInclusive)
+                        set(when(parameter){"X"->a.copy(dx=v);"Y"->a.copy(dy=v);"Размер"->a.copy(scale=v);else->a.copy(angle=v)})
+                    }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
-                        TextButton(onClick={set(a.copy(angle=a.angle-1f))},enabled=!a.locked,contentPadding=PaddingValues(2.dp)){Text("−1°",fontSize=11.sp)}
-                        Slider(value=a.angle,onValueChange={set(a.copy(angle=it))},enabled=!a.locked,valueRange=-180f..180f,modifier=Modifier.weight(1f).height(36.dp))
-                        TextButton(onClick={set(a.copy(angle=a.angle+1f))},enabled=!a.locked,contentPadding=PaddingValues(2.dp)){Text("+1°",fontSize=11.sp)}
-                        Text("${"%.1f".format(java.util.Locale.US,a.angle)}°",fontSize=11.sp,color=Gold,modifier=Modifier.width(47.dp))
+                        var quickMenu by remember{mutableStateOf(false)}
+                        Box{
+                            TextButton(onClick={quickMenu=true},enabled=manual,modifier=Modifier.width(57.dp),contentPadding=PaddingValues(1.dp)){Text(if(manual)"$parameter ▾" else "Угол",fontSize=10.sp,maxLines=1)}
+                            DropdownMenu(expanded=quickMenu,onDismissRequest={quickMenu=false}){
+                                listOf("Угол","X","Y","Размер").forEach{item->DropdownMenuItem(text={Text(item)},onClick={quickParameter=item;quickMenu=false})}
+                            }
+                        }
+                        TextButton(onClick={changeQuick(quickValue-step)},enabled=!a.locked,modifier=Modifier.width(38.dp),contentPadding=PaddingValues(1.dp)){Text("−",fontSize=15.sp)}
+                        Slider(value=quickValue,onValueChange={changeQuick(it)},enabled=!a.locked,valueRange=quickRange,modifier=Modifier.weight(1f).height(36.dp))
+                        TextButton(onClick={changeQuick(quickValue+step)},enabled=!a.locked,modifier=Modifier.width(38.dp),contentPadding=PaddingValues(1.dp)){Text("+",fontSize=15.sp)}
+                        Text(if(parameter=="Размер")"${(quickValue*100).roundToInt()}%" else "%.1f".format(java.util.Locale.US,quickValue)+(if(parameter=="Угол")"°" else ""),fontSize=11.sp,color=Gold,modifier=Modifier.width(46.dp))
                     }
                     HorizontalDivider(color=Gold.copy(alpha=.35f))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
