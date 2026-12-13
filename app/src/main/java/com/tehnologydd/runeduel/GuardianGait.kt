@@ -22,6 +22,18 @@ internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=
         val m=matrix()
         return at+V3(m[0]*v.x+m[4]*v.y+m[8]*v.z,m[1]*v.x+m[5]*v.y+m[9]*v.z,m[2]*v.x+m[6]*v.y+m[10]*v.z)
     }
+    /** Child orientation in the parent's orthonormal frame. Translation is
+     * the fixed anatomical socket, never a second model-space position. */
+    fun attachedMatrix(parent:Bone3,socket:V3):FloatArray{
+        val p=parent.matrix()
+        val c=matrix()
+        val result=FloatArray(16)
+        for(column in 0..2)for(row in 0..2){
+            result[column*4+row]=p[row*4]*c[column*4]+p[row*4+1]*c[column*4+1]+p[row*4+2]*c[column*4+2]
+        }
+        result[12]=socket.x;result[13]=socket.y;result[14]=socket.z;result[15]=1f
+        return result
+    }
     fun matrix():FloatArray{
         val y=down.unit()*-1f
         val forward=V3(0f,0f,1f).yaw(heading)
