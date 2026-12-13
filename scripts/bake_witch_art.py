@@ -75,6 +75,74 @@ def sculpt_witch(encoded):
         x,y,z=node.get("translation",[0,0,0])
         node["translation"]=[x*head_factor,neck_pivot+(y-neck_pivot)*head_factor,z*head_factor]
     assert all(names[name]==before for name,before in hood_before.items())
+    # Original artwork hood_01/02: a close crown, a pointed embroidered brow,
+    # and flared fabric at the shoulders. Re-shape the actual cloth, not the
+    # head or the animated joint. Move the existing border with the cloth.
+    hood_node=names["Open hood"]
+    hs=hood_node["scale"]
+    def hood_shape(x,y,z):
+        # Crown height is compressed, and the bottom stays flared.
+        k=max(0,min(1,(y+.09)/.64))
+        width=.83-.16*math.sin(math.pi*k)
+        height=-.09+.43*k
+        # Pull the forward brow down toward the center into a pointed visor.
+        front=max(0,min(1,z/.15))
+        center=math.exp(-(x/.13)**2)
+        brow=math.exp(-((y-.40)/.13)**2)
+        height-=.055*front*center*brow
+        return (x*width,height,z*(.83+.07*(1-k)))
+    def hood_point(x,y,z):
+        p=hood_shape(x/hs[0],y/hs[1],z/hs[2])
+        return [p[i]*hs[i] for i in range(3)]
+    for name in hood_parts-{"Open hood"}:
+        node=names[name]
+        node["translation"]=hood_point(*node["translation"])
+        if name.startswith("Hood edge"):
+            scale(name,.72,.77,.84)
+        else:
+            scale(name,.82,.78,.85)
+    def sculpt_hood():
+        mesh=copy.deepcopy(m["meshes"][hood_node["mesh"]])
+        p=mesh["primitives"][0];attrs=p["attributes"]
+        def read(index):
+            a=m["accessors"][index];v=m["bufferViews"][a["bufferView"]]
+            start=v.get("byteOffset",0)+a.get("byteOffset",0)
+            return [struct.unpack_from("<3f",binary,start+i*v.get("byteStride",12)) for i in range(a["count"])]
+        def write(values,position=False):
+            binary.extend(b"\0"*((-len(binary))%4))
+            payload=struct.pack("<"+"f"*(len(values)*3),*(c for p in values for c in p))
+            vi=len(m["bufferViews"])
+            m["bufferViews"].append({"buffer":0,"byteOffset":len(binary),"byteLength":len(payload),"target":34962})
+            binary.extend(payload)
+            a={"bufferView":vi,"componentType":5126,"count":len(values),"type":"VEC3"}
+            if position:
+                a["min"]=[min(p[i] for p in values) for i in range(3)]
+                a["max"]=[max(p[i] for p in values) for i in range(3)]
+            m["accessors"].append(a)
+            return len(m["accessors"])-1
+        positions=read(attrs["POSITION"]);normals=read(attrs["NORMAL"])
+        new_pos=[];new_norm=[]
+        def cross(a,b):
+            return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+        for p,n in zip(positions,normals):
+            new_pos.append(hood_shape(*p))
+            # Cofactor normal transform for the non-uniform deformation.
+            e=.0001;cols=[]
+            for axis in range(3):
+                a=list(p);b=list(p);a[axis]+=e;b[axis]-=e
+                a=hood_shape(*a);b=hood_shape(*b)
+                cols.append(tuple((a[i]-b[i])/(2*e) for i in range(3)))
+            cof=[cross(cols[1],cols[2]),cross(cols[2],cols[0]),cross(cols[0],cols[1])]
+            q=[sum(n[j]*cof[j][i] for j in range(3)) for i in range(3)]
+            length=math.sqrt(sum(x*x for x in q))
+            new_norm.append(tuple(x/length for x in q) if length>1e-9 else n)
+        assert max(p[1] for p in new_pos)<=.341
+        attrs["POSITION"]=write(new_pos,True)
+        attrs["NORMAL"]=write(new_norm)
+        mesh["name"]="Witch fitted pointed fabric hood"
+        hood_node["mesh"]=len(m["meshes"]);m["meshes"].append(mesh)
+    sculpt_hood()
+
     for name in ("Fitted bodice","Collar","Belt","Neck scarf joint"):
         scale(name,.92,1,.94)
     for name in ("Pleated upper robe","Flowing lower robe","Hem"):
@@ -256,7 +324,8 @@ def sculpt_witch(encoded):
     m["asset"].setdefault("extras",{})["witchSculptPass"]=2
     m["asset"]["extras"]["witchHeadScale"]=head_factor
     m["asset"]["extras"]["witchStraightArms"]=1
-    m["asset"]["extras"]["witchHoodPreserved"]=True
+    m["asset"]["extras"]["witchHoodPreserved"]=True  # original node scale, sculpted mesh
+    m["asset"]["extras"]["witchHoodShape"]=1
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary

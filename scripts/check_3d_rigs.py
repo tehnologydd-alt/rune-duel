@@ -169,6 +169,14 @@ for kind in ("guardian", "witch", "dragon"):
                         assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12,.91*1.04,.91*1.06]))
                     else:
                         assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12*.90,.91*1.04*.90,.91*1.06*.90]))
+                if model["asset"]["extras"].get("witchHoodShape"):
+                    hood=nodes[names["Open hood"]]
+                    mesh=model["meshes"][hood["mesh"]]
+                    assert mesh["name"]=="Witch fitted pointed fabric hood"
+                    p=mesh["primitives"][0]
+                    a=model["accessors"][p["attributes"]["POSITION"]]
+                    assert .32<a["max"][1]<.35
+                    assert a["max"][0]-a["min"][0]<.50
                 if model["asset"]["extras"].get("witchStraightArms"):
                     for side in "LR":
                         for part in ("Sleeve","Elbow","Forearm sleeve","Cuff","Palm"):
