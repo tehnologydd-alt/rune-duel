@@ -45,9 +45,16 @@ for kind in ("guardian", "witch", "dragon"):
         assert parents[names[shaft]] == names[grip]
         socket = nodes[names[grip]]
         assert socket["translation"] == [0, -.075, .065]
-        angle = math.radians(65 if kind == "guardian" else 8)
+        angle = math.radians(120 if kind == "guardian" else 8)
         assert abs(socket["rotation"][2] - math.sin(angle / 2)) < .00001
         assert abs(socket["rotation"][3] - math.cos(angle / 2)) < .00001
+        if kind == "guardian":
+            thumb = nodes[names["Hammer thumb"]]["translation"]
+            assert thumb[0] * math.sin(angle) + thumb[1] * math.cos(angle) > .06
+            assert .56 * math.cos(angle) < 0
+            assert parents[names["Hammer thumb"]] == names[grip]
+            for i in range(4):
+                assert parents[names[f"Hammer curved knuckle {i}"]] == names[grip]
         for i in range(4):
             finger = f"Hammer grip finger {i}" if kind == "guardian" else f"LFinger{i}"
             assert parents[names[finger]] == names[grip]
