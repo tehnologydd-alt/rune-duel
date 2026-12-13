@@ -201,54 +201,27 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     val basePose=RigMotion.pose(0f,if(motion==PreviewMotion.IDLE)0f else phase,motion==PreviewMotion.ATTACK,motion==PreviewMotion.HIT,false,motion==PreviewMotion.GUARD)
     val pose=if(motion==PreviewMotion.GUARD)basePose.copy(guard=defenseLift(phase)) else basePose
     BackHandler(onBack=onClose)
+    var fileMenu by remember{mutableStateOf(false)}
     Scaffold(containerColor=Night,contentWindowInsets=WindowInsets.safeDrawing,topBar={
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Конструктор",color=Gold,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                    TextButton(onClick={fullPreview=!fullPreview}){Text(if(fullPreview)"Настройки" else "Большое окно",fontSize=11.sp)}
-                    TextButton(onClick=onClose){Text("Закрыть",fontSize=11.sp)}
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).background(Night).padding(horizontal=6.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically){
+            Text("Конструктор",color=Gold,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1)
+            TextButton(onClick={fullPreview=!fullPreview},contentPadding=PaddingValues(horizontal=5.dp)){Text(if(fullPreview)"Больше настроек" else "Больше кадр",fontSize=10.sp)}
+            Box{
+                TextButton(onClick={fileMenu=true},contentPadding=PaddingValues(horizontal=5.dp)){Text("Карта ▾",fontSize=11.sp)}
+                DropdownMenu(expanded=fileMenu,onDismissRequest={fileMenu=false}){
+                    DropdownMenuItem(text={Text("Сохранить всю карту")},onClick={fileMenu=false;playing=false;message=if(onApply(draft))"Вся карта сохранена и применена" else "Не удалось сохранить"})
+                    DropdownMenuItem(text={Text("Экспорт JSON")},onClick={fileMenu=false;export.launch("rune-duel-rig.json")})
+                    DropdownMenuItem(text={Text("Импорт JSON")},onClick={fileMenu=false;importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))})
                 }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    Button(onClick={if(onApply(draft))message="Вся карта сохранена и применена" else message="Не удалось сохранить"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text("Сохранить всю карту",fontSize=12.sp)}
-                    OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text("Экспорт JSON",fontSize=12.sp)}
-                }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Text(message,fontSize=10.sp,color=Gold,maxLines=2,modifier=Modifier.weight(1f))
-                    TextButton(onClick={importer.launch(arrayOf("application/json","text/plain","application/octet-stream"))},contentPadding=PaddingValues(3.dp)){Text("Импорт JSON",fontSize=11.sp)}
-                }
-                HorizontalDivider(color=Gold.copy(alpha=.4f))
+            }
+            TextButton(onClick=onClose,contentPadding=PaddingValues(horizontal=5.dp)){Text("Закрыть",fontSize=11.sp)}
         }
     }){insets->
-        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={if(actor!=item)changeActor(item)},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
-                }
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    FilterChip(selected=poseMode,onClick={poseMode=true},label={Text("Поза · IK",fontSize=11.sp)})
-                    FilterChip(selected=!poseMode,onClick={poseMode=false},label={Text("Крепления",fontSize=11.sp)})
-                    FilterChip(selected=markers!=MarkerMode.NONE,onClick={markers=MarkerMode.entries[(markers.ordinal+1)%MarkerMode.entries.size]},label={Text(markers.label,fontSize=10.sp)})
-                }
-                EditorChoice("Деталь",selected,keys){selected=it}
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-                    OutlinedButton(onClick={zoomBy(1f/1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("−")}
-                    TextButton(onClick={camera=RigPreviewCamera()},contentPadding=PaddingValues(3.dp)){Text("${(camera.zoom*100).roundToInt()}%",fontSize=12.sp)}
-                    OutlinedButton(onClick={zoomBy(1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("+")}
-                    TextButton(onClick={fitCharacter()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Вписать",fontSize=11.sp)}
-                    TextButton(onClick={centerCharacter()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)){Text("Центр",fontSize=11.sp)}
-                }
-                Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-                    FilterChip(selected=panMode,onClick={panMode=!panMode},label={Text(if(panMode)"Сдвиг вида" else "Двигать деталь",fontSize=11.sp)})
-                    OutlinedButton(onClick={focusPart()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("Фокус на детали",fontSize=11.sp)}
-                }
-                Button(onClick={draft=RigEditLocks.toggle(draft,selected);message=if(draft[selected]?.locked==true)"Деталь зафиксирована. Сохрани карту для применения." else "Деталь разблокирована."},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(6.dp)){
-                    Text(if(a.locked)"Разблокировать деталь" else "Зафиксировать деталь",fontSize=12.sp)
-                }
-                if(weaponKeys.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    val allLocked=weaponKeys.all{draft[it]?.locked==true}
-                    OutlinedButton(onClick={draft=RigEditLocks.setAll(draft,weaponKeys,!allLocked);message=if(allLocked)"Окончания разблокированы" else "Окончания оружия зафиксированы"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text(if(allLocked)"Разблокировать оружие" else "Зафиксировать оружие",fontSize=11.sp)}
-                }
-                if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
-                Canvas(Modifier.fillMaxWidth().height(if(fullPreview)480.dp else 280.dp).clipToBounds().background(Color(0xFF151322),RoundedCornerShape(8.dp))
+        BoxWithConstraints(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).padding(4.dp)){
+            val wide=maxWidth>maxHeight
+            val previewPane:@Composable (Modifier)->Unit={paneModifier->
+                Column(paneModifier,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Canvas(Modifier.fillMaxWidth().weight(1f).clipToBounds().background(Color(0xFF151322),RoundedCornerShape(8.dp))
                     .border(1.dp,Gold.copy(alpha=.65f),RoundedCornerShape(8.dp))
                     .pointerInput(Unit){
                         var lastTap=-1000L
@@ -351,9 +324,41 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         }
                     }
                 }
-                Text("Два пальца — масштаб и сдвиг. Двойное касание — 100%. Метки можно полностью скрыть.",fontSize=10.sp,color=Gold)
-                Text(if(poseMode)"Поза: потяни кисть или стопу — локоть или колено согнутся, длина костей сохранится." else "Крепления: настрой положение и размер спрайта. Дочерние детали следуют за родителем.",fontSize=11.sp,color=Gold)
-                Text("Крепления общие для всех поз. Режим «Поза · IK» сохраняет движение отдельно.",fontSize=10.sp,color=Gold)
+
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    OutlinedButton(onClick={zoomBy(1f/1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("−")}
+                    TextButton(onClick={camera=RigPreviewCamera()},contentPadding=PaddingValues(3.dp)){Text("${(camera.zoom*100).roundToInt()}%",fontSize=12.sp)}
+                    OutlinedButton(onClick={zoomBy(1.25f)},contentPadding=PaddingValues(4.dp),modifier=Modifier.width(43.dp)){Text("+")}
+                    TextButton(onClick={fitCharacter()},contentPadding=PaddingValues(3.dp)){Text("Вписать",fontSize=11.sp)}
+                    TextButton(onClick={centerCharacter()},contentPadding=PaddingValues(3.dp)){Text("Центр",fontSize=11.sp)}
+
+                    FilterChip(selected=panMode,onClick={panMode=!panMode},label={Text(if(panMode)"Сдвиг" else "Деталь",fontSize=11.sp)})
+                    OutlinedButton(onClick={focusPart()},contentPadding=PaddingValues(4.dp)){Text("Фокус",fontSize=11.sp)}
+                }
+
+                }
+            }
+            val controlPane:@Composable (Modifier)->Unit={paneModifier->
+                Column(paneModifier,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    // The selected part and angle remain visible while other settings scroll.
+                    EditorChoice("Деталь",selected,keys){selected=it}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                        TextButton(onClick={set(a.copy(angle=a.angle-1f))},enabled=!a.locked,contentPadding=PaddingValues(2.dp)){Text("−1°",fontSize=11.sp)}
+                        Slider(value=a.angle,onValueChange={set(a.copy(angle=it))},enabled=!a.locked,valueRange=-180f..180f,modifier=Modifier.weight(1f).height(36.dp))
+                        TextButton(onClick={set(a.copy(angle=a.angle+1f))},enabled=!a.locked,contentPadding=PaddingValues(2.dp)){Text("+1°",fontSize=11.sp)}
+                        Text("${"%.1f".format(java.util.Locale.US,a.angle)}°",fontSize=11.sp,color=Gold,modifier=Modifier.width(47.dp))
+                    }
+                    HorizontalDivider(color=Gold.copy(alpha=.35f))
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={if(actor!=item)changeActor(item)},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    FilterChip(selected=poseMode,onClick={poseMode=true},label={Text("Поза · IK",fontSize=11.sp)})
+                    FilterChip(selected=!poseMode,onClick={poseMode=false},label={Text("Крепления",fontSize=11.sp)})
+                    FilterChip(selected=markers!=MarkerMode.NONE,onClick={markers=MarkerMode.entries[(markers.ordinal+1)%MarkerMode.entries.size]},label={Text(markers.label,fontSize=10.sp)})
+                }
+
                 Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                     PreviewMotion.entries.forEach{item->
                         FilterChip(selected=motion==item,onClick={if(motion!=item)changeMotion(item)},label={Text(item.label,fontSize=10.sp)},modifier=Modifier.weight(1f))
@@ -379,7 +384,16 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                         savedFrames.forEach{frame->FilterChip(selected=(phase*100).roundToInt()==frame,onClick={playing=false;phase=frame/100f;rememberPhase()},label={Text("$frame%",fontSize=11.sp)})}
                     }
                 }
-                if(!fullPreview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+
+                Button(onClick={draft=RigEditLocks.toggle(draft,selected);message=if(draft[selected]?.locked==true)"Деталь зафиксирована. Сохрани карту для применения." else "Деталь разблокирована."},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(6.dp)){
+                    Text(if(a.locked)"Разблокировать деталь" else "Зафиксировать деталь",fontSize=12.sp)
+                }
+                if(weaponKeys.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    val allLocked=weaponKeys.all{draft[it]?.locked==true}
+                    OutlinedButton(onClick={draft=RigEditLocks.setAll(draft,weaponKeys,!allLocked);message=if(allLocked)"Окончания разблокированы" else "Окончания оружия зафиксированы"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text(if(allLocked)"Разблокировать оружие" else "Зафиксировать оружие",fontSize=11.sp)}
+                }
+
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     if(actor==EditorActor.MAGE){
                         EditorChoice("Посох",selectedStaff,RigCatalog.mage.filter{it.startsWith("staff_")}){selectedStaff=it;selected="mage/"+it+"_tip"}
                         EditorChoice("Левая кисть",selectedHand,RigCatalog.mage.filter{it.startsWith("cast_hand_")}){selectedHand=it;selected="mage/"+it}
@@ -394,7 +408,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     }
                     if(manual){
                     Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text("Точная настройка",fontSize=11.sp,color=Gold,modifier=Modifier.weight(1f))
+                        Text("X/Y",fontSize=11.sp,color=Gold,modifier=Modifier.weight(1f))
                         listOf("←" to Offset(-1f,0f),"↑" to Offset(0f,-1f),"↓" to Offset(0f,1f),"→" to Offset(1f,0f)).forEach{(label,d)->
                             OutlinedButton(onClick={set(a.copy(dx=a.dx+d.x,dy=a.dy+d.y))},modifier=Modifier.width(42.dp),contentPadding=PaddingValues(1.dp)){Text(label)}
                         }
@@ -403,7 +417,6 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     EditSlider("Y",a.dy,-150f..150f){set(a.copy(dy=it))}
                     EditSlider("Размер",a.scale,.35f..2.5f){set(a.copy(scale=it))}
                     }
-                    EditSlider("Угол",a.angle,-180f..180f){set(a.copy(angle=it))}
                     if(manual){
                     EditSlider("Центр вращения X",a.pivotX,-1f..1f){set(a.copy(pivotX=it))}
                     EditSlider("Центр вращения Y",a.pivotY,-1f..1f){set(a.copy(pivotY=it))}
@@ -422,12 +435,26 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     }
                     }
                 }
-                HorizontalDivider(color=Gold.copy(alpha=.4f))
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    Button(onClick={if(onApply(draft))message="Вся карта сохранена и применена" else message="Не удалось сохранить"},modifier=Modifier.weight(1f)){Text("Сохранить всю карту",fontSize=12.sp)}
-                    OutlinedButton(onClick={export.launch("rune-duel-rig.json")},modifier=Modifier.weight(1f)){Text("Экспорт JSON",fontSize=12.sp)}
+
+                        Text(message,fontSize=11.sp,color=Gold)
+                        if(!ready)Text("Сначала установи игровой пакет спрайтов V2 в настройках.",color=Color(0xFFFFA778),fontSize=12.sp)
+                        Text("Два пальца — масштаб и сдвиг. Двойное касание — 100%. В режиме IK сохраняются отдельные позы; крепления и оружие общие.",fontSize=10.sp,color=Gold)
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
+            }
+            val fraction=if(fullPreview).62f else .50f
+            if(wide){
+                Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    previewPane(Modifier.weight(fraction).fillMaxHeight())
+                    controlPane(Modifier.weight(1f-fraction).fillMaxHeight())
+                }
+            }else{
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    previewPane(Modifier.weight(fraction).fillMaxWidth())
+                    controlPane(Modifier.weight(1f-fraction).fillMaxWidth())
+                }
+            }
         }
     }
     if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить незакреплённые настройки?")},text={Text("Зафиксированные детали и сохранённые позы останутся. Сбросятся только незакреплённые общие крепления. Карта изменится после применения.")},confirmButton={TextButton(onClick={draft=draft.filterKeys{RigPoseBook.isPoseKey(it)}+RigEditLocks.resetUnlocked(draft.filterKeys{!RigPoseBook.isPoseKey(it)});confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
@@ -455,9 +482,9 @@ private fun partLabel(id:String):String {
 @Composable private fun EditorChoice(label:String,selected:String,choices:List<String>,onSelect:(String)->Unit){
     var open by remember{mutableStateOf(false)}
     Row(verticalAlignment=Alignment.CenterVertically){
-        Text(label,fontSize=12.sp,modifier=Modifier.weight(1f))
-        Box{
-            OutlinedButton(onClick={open=true},contentPadding=PaddingValues(5.dp)){Text(partLabel(selected)+" ▾",fontSize=12.sp)}
+        Text(label,fontSize=11.sp,modifier=Modifier.width(58.dp))
+        Box(Modifier.weight(1f)){
+            OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(4.dp)){Text(partLabel(selected)+" ▾",fontSize=11.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)}
             DropdownMenu(expanded=open,onDismissRequest={open=false}){choices.forEach{item->DropdownMenuItem(text={Text(partLabel(item))},onClick={open=false;onSelect(item)})}}
         }
     }
