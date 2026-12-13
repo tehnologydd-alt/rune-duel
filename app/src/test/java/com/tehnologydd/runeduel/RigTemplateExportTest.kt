@@ -76,8 +76,8 @@ class RigTemplateExportTest {
             val frames=times.map{t->
                 val action=SpatialMotion.action(t/duration,clip=="Attack",clip=="Guard",clip=="Hit",.59f)
                 val p=sample(kind,t,action)
-                // Idle uses in-place motion; the locomotion and combat previews retain root travel.
-                matrices(if(clip=="Idle")p.copy(travel=rest.travel,yaw=rest.yaw) else p)
+                // Preserve world root motion for every clip so planted feet never slide.
+                matrices(p)
             }
             val samplers=mutableListOf<String>()
             val channels=mutableListOf<String>()
