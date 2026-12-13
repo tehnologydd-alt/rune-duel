@@ -84,7 +84,7 @@ for kind in ("guardian", "witch", "dragon"):
     for child, parent in expected.items():
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
-    if model["asset"].get("generator") in ("Rune Duel guardian art pass 1", "Rune Duel witch art pass 1"):
+    if model["asset"].get("generator") in ("Rune Duel guardian art pass 1", "Rune Duel witch art pass 1", "Rune Duel dragon art pass 1"):
         texture_count, resolution = (7, 96) if kind == "guardian" else (8, 128)
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
@@ -116,5 +116,20 @@ for kind in ("guardian", "witch", "dragon"):
                 assert model["accessors"][attrs["NORMAL"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
                 if "baseColorTexture" in mat:
                     assert model["accessors"][attrs["TEXCOORD_0"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
+        if kind == "dragon":
+            for mat in model["materials"]:
+                normal = mat.get("normalTexture")
+                if normal:
+                    assert 0 <= normal["index"] < texture_count
+            assert sum("normalTexture" in mat for mat in model["materials"]) == 5
+            # Mobile geometry budget counts each instance, not just unique meshes.
+            triangles = sum(
+                model["accessors"][primitive["attributes"]["POSITION"]]["count"] // 3
+                for node in nodes if "mesh" in node
+                for primitive in model["meshes"][node["mesh"]]["primitives"]
+            )
+            assert triangles < 180_000, triangles
+            assert len(nodes) == 226
+            print(f"dragon: {triangles} instanced triangles, normal maps and mobile budget validated")
         print(f"{kind}: PBR texture payloads, UV counts and PNG checksums validated")
     print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")
