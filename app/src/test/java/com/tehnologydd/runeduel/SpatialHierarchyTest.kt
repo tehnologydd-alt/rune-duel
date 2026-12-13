@@ -39,9 +39,9 @@ class SpatialHierarchyTest {
             val hand=guardian.bones.getValue("LHand")
             val fore=guardian.bones.getValue("LForearm")
             assertTrue((hand.at-fore.local(V3(0f,-.33f,0f))).length()<.0001f)
-            assertTrue((guardian.cast-hand.local(V3(0f,.35f,.20f))).length()<.0001f)
+            assertTrue((guardian.cast-WeaponGrip3.hammer(hand)).length()<.0001f)
             val witch=WitchFlight.sample(t,.7f,.9f,.2f,false)
-            assertTrue((witch.cast-witch.bones.getValue("LHand").local(V3(0f,.76f,.055f))).length()<.0001f)
+            assertTrue((witch.cast-WeaponGrip3.staff(witch.bones.getValue("LHand"))).length()<.0001f)
         }
     }
     @Test fun dragonJawAndNeckRemainConnected(){
