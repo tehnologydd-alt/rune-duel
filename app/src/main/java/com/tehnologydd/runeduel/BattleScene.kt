@@ -80,8 +80,26 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }
         } finally { beat=null;lastBeat=false;report(false) }
     }
+    val enableGuardian3D=LocalGuardian3D.current&&battle.enemyKind==EnemyKind.GUARDIAN
+    var guardianReady by remember(enableGuardian3D){mutableStateOf(false)}
+    fun guardianFrame(w:Float,h:Float):GuardianFrame3{
+        val p=phase.value
+        val current=beat
+        val enemy=current?.enemy
+        val incoming=current?.mage
+        val attack=enemy!=null&&enemy.kind!=EffectKind.SHIELD
+        val guard=enemy?.kind==EffectKind.SHIELD||(incoming?.absorbed?:0)>0
+        val hit=incoming?.let{it.toEnemy&&it.shieldBefore!=null&&it.kind!=EffectKind.CONTROL&&it.amount>it.absorbed}==true
+        val dead=battle.enemy.hp==0&&(current==null||lastBeat&&p>.9f)
+        val pose=RigMotion.pose(clock.floatValue,p,attack,hit,dead,guard)
+        return GuardianFrame3.create(w,h,clock.floatValue,pose.anticipation*.5f+pose.release,if(guard)defenseLift(p) else 0f,pose.recoil,dead)
+    }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
+        Canvas(Modifier.fillMaxSize()){
+            if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(size.width,size.height)
+        }
+        if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),::guardianFrame){guardianReady=it}
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
             val p=phase.value
@@ -123,7 +141,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 return if(actorAction==RigAction.GUARD)raw.copy(guard=defenseLift(authoredPhase)) else raw
             }
             val enemyBasePose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(active==null||lastBeat&&p>.9f),enemyBlocking)
-                else motion(enemyAction,enemyCustom,enemyPhase,enemyAttack,enemyHit,enemyBlocking,battle.enemy.hp==0&&(!enemyHit||p>.9f))
+                else motion(enemyAction,enemyCustom,enemyPhase,enemyAttack,enemyHit,enemyBlocking,battle.enemy.hp==0&&(active==null||lastBeat&&p>.9f))
             val mageBasePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(active==null||lastBeat&&p>.9f))
             val impact=if(active!=null&&p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
             val activity=if(active==null)0f else sin(p*PI).toFloat().coerceAtLeast(0f)
@@ -133,13 +151,13 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 sway=if(enemyBasePose.fall>0f)0f else sin(time*1.05f),
                 lean=movement.lean,stride=movement.stride*(1f-.55f*activity),secondary=movement.secondary*(1f-.65f*activity))
             val magePose=mageBasePose.copy(breathe=if(mageBasePose.fall>0f)0f else sin(time*1.8f),sway=if(mageBasePose.fall>0f)0f else sin(time*1.05f))
-            if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
             val isDragonEnemy=battle.enemyKind==EnemyKind.DRAGON
             val mageScale=unit*2.1f;val enemyScale=unit*1.02f*(if(isDragonEnemy)1f else .82f)*ArenaPerspective.characterScale(battle.enemyKind)
             val mp=Offset(w*.29f,h*.99f+if(mageHit)impact*13*unit else 0f)
-            val ep=ArenaPerspective.enemyFeet(w,h,battle.enemyKind)+Offset(w*movement.x,h*movement.y)
-            val rigHeight=ArenaPerspective.enemyHeight(w,h,battle.enemyKind)*movement.depth
+            val spatial=if(enableGuardian3D&&guardianReady)guardianFrame(w,h) else null
+            val ep=spatial?.feet?:ArenaPerspective.enemyFeet(w,h,battle.enemyKind)+Offset(w*movement.x,h*movement.y)
+            val rigHeight=spatial?.rigHeight?:ArenaPerspective.enemyHeight(w,h,battle.enemyKind)*movement.depth
             val originalDragonBounds=ArenaPerspective.dragonBounds(w,h)
             val dragonBounds=Size(originalDragonBounds.width*movement.depth,originalDragonBounds.height*movement.depth)
             val dome=enemyDome(ep,rigHeight,w,h,isDragonEnemy)
@@ -152,7 +170,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val enemyRipple=if((me?.absorbed?:0)>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
             val mageRipple=if((foe?.absorbed?:0)>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,false)
-            val anchors=if(dragonArt!=null)drawDragonMesh(dragonArt,ep,dragonBounds.width,dragonBounds.height,enemyPose)
+            val anchors=if(spatial!=null)spatial.anchors else if(dragonArt!=null)drawDragonMesh(dragonArt,ep,dragonBounds.width,dragonBounds.height,enemyPose)
                 else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,enemyCalibration)
             val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
@@ -234,6 +252,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 }
             }
         }
+        if(enableGuardian3D)Text(if(guardianReady)"3D · прототип" else "3D · загрузка / 2D резерв",color=Gold,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Night.copy(alpha=.65f)).padding(3.dp))
         beat?.let{current->
             Column(Modifier.align(Alignment.TopCenter).padding(top=76.dp).background(Night.copy(alpha=.78f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 current.effects.forEach{e->
