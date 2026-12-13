@@ -67,6 +67,9 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var cameraEntity=0
     private var light=0
     private var fill=0
+    private var rim=0
+    private var lightOrigin:V3?=null
+    private var lightHeight=0f
     private var material:UbershaderProvider?=null
     private var loader:AssetLoader?=null
     private var resources:ResourceLoader?=null
@@ -112,8 +115,18 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             LightManager.Builder(LightManager.Type.DIRECTIONAL).direction(x,y,z).intensity(intensity).color(r,g,b).castShadows(false).build(e,entity)
             s.addEntity(entity);return entity
         }
-        light=directional(-.4f,-.7f,-.6f,85000f,1f,.87f,.69f)
-        fill=directional(.5f,-.3f,-.5f,42000f,.56f,.76f,1f)
+        // One directional key; local fill and rim remain effective even on
+        // Filament configurations that evaluate only the dominant directional light.
+        light=directional(-.65f,-.85f,-.40f,62000f,1f,.89f,.75f)
+        fun point(r:Float,g:Float,b:Float):Int{
+            val entity=EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.POINT)
+                .position(0f,0f,0f).intensity(0f).falloff(1f)
+                .color(r,g,b).castShadows(false).build(e,entity)
+            s.addEntity(entity);return entity
+        }
+        fill=point(.60f,.76f,1f)
+        rim=point(.53f,.77f,1f)
         val provider=UbershaderProvider(e);material=provider
         val al=AssetLoader(e,provider,EntityManager.get());loader=al
         val rl=ResourceLoader(e,true);resources=rl
@@ -144,6 +157,25 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         helper=ui
         ui.setOpaque(false);ui.renderCallback=this;ui.attachTo(this)
     }
+    // Anchor lights in arena coordinates, not to animated bones. Rescale only
+    // when the projection changes so the dragon and smaller enemies share a rig.
+    private fun updateArenaLights(e:Engine,state:GuardianFrame3){
+        val h=state.modelHeight.coerceAtLeast(.1f)
+        val o=state.origin
+        if(lightOrigin==o&&lightHeight==h)return
+        val lm=e.lightManager
+        fun place(entity:Int,x:Float,y:Float,z:Float,lumens:Float){
+            val instance=lm.getInstance(entity)
+            if(instance==0)return
+            lm.setPosition(instance,o.x+x*h,o.y+y*h,o.z+z*h)
+            lm.setFalloff(instance,3f*h)
+            lm.setIntensity(instance,lumens*h*h)
+        }
+        // Camera faces -Z: fill is in front, rim behind the character.
+        place(fill,-.85f,.72f,.75f,125000f)
+        place(rim,.65f,.98f,-.65f,150000f)
+        lightOrigin=o;lightHeight=h
+    }
     override fun doFrame(frameTimeNanos:Long){
         if(!running)return
         try{
@@ -154,6 +186,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             val model=asset
             if(e!=null&&swap!=null&&r!=null&&v!=null&&model!=null&&helper?.isReadyToRender==true&&width>0&&height>0){
                 val state=frame(width.toFloat(),height.toFloat())
+                updateArenaLights(e,state)
                 val tm=e.transformManager
                 val transforms=SpatialHierarchy.transforms(kind,state.pose)
                 tm.openLocalTransformTransaction()
@@ -205,8 +238,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         runCatching{renderView?.let{e.destroyView(it)}};renderView=null
         runCatching{renderer?.let{e.destroyRenderer(it)}};renderer=null
         runCatching{scene?.let{e.destroyScene(it)}};scene=null
-        for(entity in listOf(light,fill)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
-        light=0;fill=0
+        for(entity in listOf(light,fill,rim)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
+        light=0;fill=0;rim=0;lightOrigin=null;lightHeight=0f
         if(cameraEntity!=0)runCatching{e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity)}
         cameraEntity=0;camera=null;joints.clear()
         runCatching{e.destroy()};engine=null
