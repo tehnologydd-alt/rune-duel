@@ -38,7 +38,7 @@ internal object WitchFlight {
             // Staff stays vertical at rest and tilts toward the target when cast.
             val hand=Bone3(wrist,if(side<0f)V3(-.16f*a,-1f,-.65f*a+.06f*sin(t*1.8f)) else lower,side*8f)
             bones[id+"Hand"]=hand
-            if(side<0f)cast=hand.local(V3(0f,.76f,.055f)) else ward=hand.local(V3(0f,-.08f,.10f))
+            if(side<0f)cast=WeaponGrip3.staff(hand) else ward=hand.local(V3(0f,-.08f,.10f))
         }
         return GuardianPose3(travel,yaw,bones,cast,torso.local(V3(0f,.32f,.15f)),ward)
     }
