@@ -106,6 +106,11 @@ object CombatEngine {
             events.add("$label: усиление +${mage.boost-before}")
             effects.add(BattleEffect(false,false,EffectKind.BOOST,mage.boost-before,label))
         }
+        // Both sides commit their move from the pre-turn state. Defensive
+        // preparation must exist before the incoming player's spell resolves.
+        val move=state.forecast(1).first()
+        val prepared=move.action==EnemyAction.SHIELD||move.action==EnemyAction.HEAL
+        if(prepared)enemy=prepareEnemy(enemy,move,events,effects)
         for(r in combo.runes) {
             if(enemy.hp==0)break
             val p=r.effectivePower
@@ -129,19 +134,38 @@ object CombatEngine {
             }
             "Благословение"->{heal(scaled(10),"Комбо: Благословение");shield(scaled(8),"Оберег")}
         }
-        return finish(state,mage,enemy,weaken,events,effects)
+        return finish(state,mage,enemy,weaken,events,effects,prepared)
     }
     fun pass(state:BattleState):BattleState? {
         if(state.outcome!=BattleOutcome.ACTIVE)return null
         return finish(state,state.mage,state.enemy,0,mutableListOf("Ход ${state.turn} · пропуск"),mutableListOf())
     }
-    private fun finish(state:BattleState,initialMage:Combatant,initialEnemy:Combatant,weaken:Int,events:MutableList<String>,effects:MutableList<BattleEffect>):BattleState {
+    private fun prepareEnemy(initial:Combatant,move:EnemyMove,events:MutableList<String>,effects:MutableList<BattleEffect>):Combatant {
+        val enemy=initial.copy(mana=initial.mana-move.mana)
+        return when(move.action){
+            EnemyAction.SHIELD->{
+                val next=enemy.defend(move.damage)
+                effects.add(BattleEffect(true,true,EffectKind.SHIELD,next.shield-enemy.shield,move.name,shieldBefore=enemy.shield,shieldAfter=next.shield))
+                events.add("${enemy.name} · ${move.name}: щит +${next.shield-enemy.shield}")
+                next
+            }
+            EnemyAction.HEAL->{
+                val next=enemy.heal(move.damage)
+                effects.add(BattleEffect(true,true,EffectKind.HEAL,next.hp-enemy.hp,move.name))
+                events.add("${enemy.name} · ${move.name}: HP +${next.hp-enemy.hp}")
+                next
+            }
+            else->initial
+        }
+    }
+    private fun finish(state:BattleState,initialMage:Combatant,initialEnemy:Combatant,weaken:Int,events:MutableList<String>,effects:MutableList<BattleEffect>,prepared:Boolean=false):BattleState {
         var mage=initialMage;var enemy=initialEnemy
         if(enemy.hp==0) {
             events.add("Победа! ${enemy.name} повержен.")
             return state.copy(mage=mage,enemy=enemy,log=(state.log+events).takeLast(80),effects=effects.toList())
         }
         val move=state.forecast(1).first()
+        if(!prepared){
         enemy=enemy.copy(mana=enemy.mana-move.mana)
         when(move.action) {
             EnemyAction.SHIELD->{
@@ -167,6 +191,7 @@ object CombatEngine {
                     (if(before.shield>mage.shield)" · щит −${before.shield-mage.shield}" else "")+
                     (if(weaken>0)" · ослаблено на ${minOf(move.damage,weaken)}" else ""))
             }
+        }
         }
         if(mage.hp==0) {
             events.add("Поражение. Попробуй новую тактику.")
