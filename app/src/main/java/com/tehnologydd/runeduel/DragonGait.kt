@@ -14,7 +14,10 @@ internal object DragonGait {
     private val legs=listOf("FL","FR","HL","HR")
     val jointNames=listOf("Body","NeckBase","NeckTop","Head","Jaw","LWing","LWingTip","RWing","RWingTip","Tail1","Tail2","Tail3","Tail4")+legs.flatMap{listOf(it+"Upper",it+"Lower",it+"Paw")}
     private fun path(t:Float)=V3(.39f*sin(t*.60f),0f,.23f*sin(t*.73f+.5f))
-    private fun heading(t:Float)=20f*sin(t*.60f+.7f)
+    private fun heading(t:Float):Float{
+        val v=SpatialMotion.velocity(t,::path)
+        return (v.x*76f+v.z*18f).coerceIn(-25f,25f)
+    }
     private fun offset(id:String)=when(id){"FL"->0f;"HR"->.25f;"FR"->.5f;else->.75f}
     private fun side(id:String)=if(id.endsWith("L"))-1f else 1f
     private fun front(id:String)=id.startsWith("F")
@@ -30,13 +33,13 @@ internal object DragonGait {
         if(phase<=STANCE)return current
         val next=anchor(start+CYCLE*(1f+STANCE*.5f),id)
         val u=(phase-STANCE)/(1f-STANCE)
-        return current+(next-current)*smooth(u)+V3(0f,.105f*sin(PI.toFloat()*u),0f)
+        return SpatialMotion.swing(current,next,u,.105f)
     }
     private fun pawHeading(t:Float,id:String):Float{
         val start=cycleStart(t,id);val p=footPhase(t,id)
         val a=heading(start+CYCLE*STANCE*.5f)
         val b=heading(start+CYCLE*(1f+STANCE*.5f))
-        return a+(b-a)*smooth((p-STANCE)/(1f-STANCE))
+        return a+(b-a)*SpatialMotion.ease((p-STANCE)/(1f-STANCE))
     }
     internal fun knee(hip:V3,paw:V3,front:Boolean):V3{
         val delta=paw-hip;val direction=delta.unit()
@@ -54,16 +57,21 @@ internal object DragonGait {
         val r=if(dead)0f else hit.coerceIn(0f,1f)
         val root=path(t);val yaw=heading(t)
         val bones=linkedMapOf<String,Bone3>()
-        val bodyY=if(dead).53f else .83f+.018f*cos(t*2f*PI.toFloat()/CYCLE)-.035f*g-.045f*r
-        val body=Bone3(V3(0f,bodyY+.15f,0f),V3(.035f*sin(t*.60f),-1f,.045f*sin(t*.73f)+.08f*r),-yaw*.12f)
+        val v=SpatialMotion.velocity(t,::path).yaw(-yaw)
+        val feet=legs.associateWith{id->(if(dead)root+mount(id).yaw(yaw) else paw(t,id)).let{(it-root).yaw(-yaw)}}
+        val ceiling=feet.minOf{(id,foot)->SpatialMotion.hipCeiling(foot,side(id)*.36f,if(front(id)).62f else -.61f,UPPER+LOWER-.075f)}
+        val bodyY=if(dead).53f else min(.82f+.013f*cos(t*4f*PI.toFloat()/CYCLE)-.035f*g-.045f*r,ceiling)
+        val body=Bone3(V3(0f,bodyY+.15f,0f),V3(-v.x*.10f,-1f,-v.z*.10f+.08f*r),-yaw*.12f)
         bones["Body"]=body
         for(id in legs){
             val hip=body.local(V3(side(id)*.36f,-.13f,if(front(id)).62f else -.61f))
-            val foot=(if(dead)root+mount(id).yaw(yaw) else paw(t,id)).let{(it-root).yaw(-yaw)}
+            val foot=feet.getValue(id)
             val k=knee(hip,foot,front(id))
             bones[id+"Upper"]=Bone3(hip,k-hip)
             bones[id+"Lower"]=Bone3(k,foot-k)
-            bones[id+"Paw"]=Bone3(foot,heading=pawHeading(t,id)-yaw)
+            val footYaw=pawHeading(t,id)-yaw
+            val swing=((footPhase(t,id)-STANCE)/(1f-STANCE)).coerceIn(0f,1f)
+            bones[id+"Paw"]=Bone3(foot,SpatialMotion.footPitch(swing).yaw(footYaw),footYaw)
         }
         val n0=body.local(V3(0f,.18f,.71f))
         val nDir=V3(.07f*sin(t*1.25f),.77f-.22f*a,.54f+.32f*a-.14f*r).unit()
@@ -79,7 +87,7 @@ internal object DragonGait {
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
             val start=body.local(V3(side*.33f,.29f,.20f))
-            val flap=.12f*sin(t*1.65f+side*.16f)+.28f*a-.19f*g
+            val flap=.065f*sin(t*1.65f+side*.16f)+.23f*a-.19f*g+side*v.x*.12f
             val direction=V3(side*.86f,.44f+flap,-.20f).unit()
             val wing=Bone3(start,direction)
             bones[id+"Wing"]=wing
@@ -89,7 +97,7 @@ internal object DragonGait {
         }
         var tail=body.local(V3(0f,.01f,-.79f))
         for(i in 1..4){
-            val dir=V3(.19f*sin(t*1.20f-i*.65f),-.21f+.07f*i,-1f).unit()
+            val dir=V3(.12f*sin(t*1.20f-i*.65f)-v.x*.30f*i/4f,-.21f+.07f*i,-1f).unit()
             val b=Bone3(tail,dir,90f)
             bones["Tail$i"]=b
             tail=b.local(V3(0f,-.52f,0f))
