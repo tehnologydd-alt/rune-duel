@@ -27,7 +27,7 @@ internal object WitchFlight {
         var cast=V3(0f,0f,0f);var ward=cast
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
-            val shoulder=torso.local(V3(side*.29f,.49f,0f))
+            val shoulder=torso.local(V3(side*.26f,.49f,0f))
             val gesture=.08f*sin(t*1.65f+side)
             val upper=V3(side*(.40f+g*.15f),-.88f+a*.27f,gesture+if(side<0f)a*.60f else g*.64f).unit()
             val elbow=shoulder+upper*.34f
@@ -38,7 +38,7 @@ internal object WitchFlight {
             // Staff stays vertical at rest and tilts toward the target when cast.
             val hand=Bone3(wrist,if(side<0f)V3(-.16f*a,-1f,-.65f*a+.06f*sin(t*1.8f)) else lower,side*8f)
             bones[id+"Hand"]=hand
-            if(side<0f)cast=hand.local(V3(0f,.76f,.10f)) else ward=hand.local(V3(0f,-.08f,.10f))
+            if(side<0f)cast=hand.local(V3(0f,.76f,.055f)) else ward=hand.local(V3(0f,-.08f,.10f))
         }
         return GuardianPose3(travel,yaw,bones,cast,torso.local(V3(0f,.32f,.15f)),ward)
     }
