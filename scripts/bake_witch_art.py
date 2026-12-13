@@ -62,6 +62,16 @@ def sculpt_witch(encoded):
     scale("Open hood",1.12,1.04,1.06)
     for name in ("Hood crest","Hood silver crest","Hood rune"):
         scale(name,.72,.76,.70)
+    # Head-only correction: preserve the neck contact and all animated joints.
+    # Scale the visible head, hood, hair and head ornaments together.
+    head_factor=.90
+    neck_pivot=-.08
+    for i in names["RDJ_Head"]["children"]:
+        node=nodes[i]
+        if "mesh" not in node or node["name"] in FACE_PROXY:continue
+        scale(node["name"],head_factor,head_factor,head_factor)
+        x,y,z=node.get("translation",[0,0,0])
+        node["translation"]=[x*head_factor,neck_pivot+(y-neck_pivot)*head_factor,z*head_factor]
     for name in ("Fitted bodice","Collar","Belt","Neck scarf joint"):
         scale(name,.92,1,.94)
     for name in ("Pleated upper robe","Flowing lower robe","Hem"):
@@ -166,6 +176,7 @@ def sculpt_witch(encoded):
             if primitive["material"]==old_crystal:
                 primitive["material"]=jewel
     m["asset"].setdefault("extras",{})["witchSculptPass"]=2
+    m["asset"]["extras"]["witchHeadScale"]=head_factor
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
