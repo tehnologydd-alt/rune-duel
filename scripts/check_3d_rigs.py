@@ -43,7 +43,8 @@ for kind in ("guardian", "witch", "dragon"):
         grip = "HammerGrip" if kind == "guardian" else "StaffGrip"
         shaft = "HammerShaft" if kind == "guardian" else "Staff shaft"
         assert parents[names[grip]] == names["RDJ_LHand"]
-        assert parents[names[shaft]] == names[grip]
+        weapon = "HammerWeapon" if kind == "guardian" else grip
+        assert parents[names[shaft]] == names[weapon]
         socket = nodes[names[grip]]
         assert socket["translation"] == [0, -.075, .065]
         angle = math.radians(120 if kind == "guardian" else 8)
@@ -52,7 +53,12 @@ for kind in ("guardian", "witch", "dragon"):
         if kind == "guardian":
             thumb = nodes[names["Hammer thumb"]]["translation"]
             assert thumb[0] * math.sin(angle) + thumb[1] * math.cos(angle) > .06
-            assert .56 * math.cos(angle) < 0
+            assert parents[names[weapon]] == names[grip]
+            assert nodes[names[weapon]]["rotation"] == [0, 0, 1, 0]
+            assert nodes[names[weapon]]["translation"] == [0, 0, 0]
+            assert -0.56 * math.cos(angle) > 0
+            for part in ("HammerHead", "HammerInlay", "L hammer endplate", "R hammer endplate", "Hammer front engraving"):
+                assert parents[names[part]] == names[weapon]
             assert parents[names["Hammer thumb"]] == names[grip]
             for i in range(4):
                 assert parents[names[f"Hammer curved knuckle {i}"]] == names[grip]
