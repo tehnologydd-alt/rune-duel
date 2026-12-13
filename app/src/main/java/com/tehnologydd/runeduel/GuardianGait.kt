@@ -36,6 +36,7 @@ internal data class GuardianPose3(val travel:V3,val yaw:Float,val bones:Map<Stri
 }
 internal object GuardianGait {
     const val HEIGHT=2.25f
+    val HEAD_SOCKET=V3(0f,.70f,0f)
     private const val STEP=1.34f
     private const val STANCE=.62f
     private const val THIGH=.49f
@@ -99,7 +100,7 @@ internal object GuardianGait {
         val v=SpatialMotion.velocity(time,::path).yaw(-yaw)
         val body=Bone3(torso,V3(-v.x*.16f,-1f,-v.z*.12f+.13f*r-.08f*a),-yaw*.16f-wind*14f+a*9f)
         bones["Torso"]=body
-        bones["Head"]=Bone3(body.local(V3(0f,.76f,0f)),V3(0f,-1f,.09f*r),-yaw*.55f)
+        bones["Head"]=Bone3(body.local(HEAD_SOCKET),V3(body.down.x*.65f,-1f,body.down.z*.65f+.04f*r),body.heading-yaw*.35f)
         var cast=V3(-.5f,1f,.2f);var ward=V3(.5f,1f,.3f)
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
