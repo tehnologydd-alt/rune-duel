@@ -131,8 +131,9 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             EnemyKind.GUARDIAN->listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")
         }
         for(name in names){
-            val entity=model.getFirstEntityByName(name)
-            require(entity!=0){"Missing bone: $name"}
+            val nodeName=if(name=="Head"&&kind!=EnemyKind.DRAGON)"NeckHeadJoint" else name
+            val entity=model.getFirstEntityByName(nodeName)
+            require(entity!=0){"Missing bone: $nodeName"}
             joints[name]=tm.getInstance(entity)
         }
         val ui=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
@@ -151,7 +152,16 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
                 val state=frame(width.toFloat(),height.toFloat())
                 val tm=e.transformManager
                 tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
-                state.pose.bones.forEach{(name,bone)->joints[name]?.let{tm.setTransform(it,bone.matrix())}}
+                state.pose.bones.forEach{(name,bone)->
+                    joints[name]?.let{joint->
+                        val transform=if(name=="Head"&&kind!=EnemyKind.DRAGON){
+                            val parent=state.pose.bones.getValue("Torso")
+                            val socket=if(kind==EnemyKind.GUARDIAN)GuardianGait.HEAD_SOCKET else WitchFlight.HEAD_SOCKET
+                            bone.attachedMatrix(parent,socket)
+                        }else bone.matrix()
+                        tm.setTransform(joint,transform)
+                    }
+                }
                 if(r.beginFrame(swap,frameTimeNanos)){
                     r.render(v);r.endFrame()
                     if(!announced){announced=true;ready(true)}
