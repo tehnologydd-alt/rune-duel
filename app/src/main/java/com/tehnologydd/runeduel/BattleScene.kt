@@ -94,13 +94,37 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val mageHit=e?.fromEnemy==true&&!e.toEnemy&&e.absorbed<e.amount
             val enemyBlocking=(shieldEvent&&e?.fromEnemy==true)||(e?.fromEnemy==false&&e.toEnemy&&e.absorbed>0)
             val mageBlocking=(shieldEvent&&e?.fromEnemy==false)||(e?.fromEnemy==true&&!e.toEnemy&&e.absorbed>0)
-            fun action(attack:Boolean,hit:Boolean,guard:Boolean)=when{guard->RigAction.GUARD;hit->RigAction.HIT;attack->RigAction.ATTACK;else->RigAction.IDLE}
-            val enemyCalibration=RigCalibration(poseBook.resolve(battle.enemyKind.name.lowercase(),action(enemyAttack,enemyHit,enemyBlocking),p))
-            val mageCalibration=RigCalibration(poseBook.resolve("mage",action(mageAttack,mageHit,mageBlocking),p))
-            val enemyMotion=RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
-            val mageMotion=RigMotion.pose(time,p,mageAttack,mageHit,battle.mage.hp==0&&(!mageHit||p>.9f),mageBlocking)
-            val enemyPose=if(battle.enemyKind!=EnemyKind.DRAGON&&enemyBlocking)enemyMotion.copy(guard=defenseLift(p)) else enemyMotion
-            val magePose=if(mageBlocking)mageMotion.copy(guard=defenseLift(p)) else mageMotion
+            fun action(attack:Boolean,hit:Boolean,guard:Boolean)=when{
+                // Partial absorption can still lead to a hit after the shield contact.
+                guard&&(!hit||p<SpellVisuals.CONTACT)->RigAction.GUARD
+                hit&&p>=SpellVisuals.CONTACT->RigAction.HIT
+                guard->RigAction.GUARD
+                attack->RigAction.ATTACK
+                else->RigAction.IDLE
+            }
+            val enemyActor=battle.enemyKind.name.lowercase()
+            val enemyAction=action(enemyAttack,enemyHit,enemyBlocking)
+            val mageAction=action(mageAttack,mageHit,mageBlocking)
+            val enemyCustom=poseBook.hasAction(enemyActor,enemyAction)
+            val mageCustom=poseBook.hasAction("mage",mageAction)
+            val enemyPhase=poseBook.playbackPhase(enemyActor,enemyAction,p)
+            val magePhase=poseBook.playbackPhase("mage",mageAction,p)
+            val enemyCalibration=RigCalibration(poseBook.resolve(enemyActor,enemyAction,enemyPhase))
+            val mageCalibration=RigCalibration(poseBook.resolve("mage",mageAction,magePhase))
+            // Authored offsets were captured against the editor's procedural pose
+            // at this exact phase and time=0. Replay the same baseline, rather
+            // than sampling a different phase of the old procedural animation.
+            fun motion(actorAction:RigAction,custom:Boolean,authoredPhase:Float,attack:Boolean,hit:Boolean,guard:Boolean,dead:Boolean):RigPose {
+                if(!custom||actorAction==RigAction.IDLE){
+                    val raw=RigMotion.pose(time,p,attack,hit,dead,guard)
+                    return if(guard)raw.copy(guard=defenseLift(p)) else raw
+                }
+                val raw=RigMotion.pose(0f,authoredPhase,actorAction==RigAction.ATTACK,actorAction==RigAction.HIT,dead,actorAction==RigAction.GUARD)
+                return if(actorAction==RigAction.GUARD)raw.copy(guard=defenseLift(authoredPhase)) else raw
+            }
+            val enemyPose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
+                else motion(enemyAction,enemyCustom,enemyPhase,enemyAttack,enemyHit,enemyBlocking,battle.enemy.hp==0&&(!enemyHit||p>.9f))
+            val magePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(!mageHit||p>.9f))
             val impact=if(e!=null && p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(w,h)
             val unit=min(w/340f,h/390f)
