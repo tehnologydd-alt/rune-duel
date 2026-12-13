@@ -83,7 +83,7 @@ def sculpt_witch(encoded):
     # Sculpt torn, layered hems in the existing dense skirt mesh. A common
     # displacement field on the lower robe and its trim prevents open seams.
     # Preserve triangle topology and transform normals with the Jacobian.
-    def deform(name,amp,bottom,span,lobes):
+    def deform(name,amp,bottom,span,lobes,face=False):
         node=names[name];mesh=m["meshes"][node["mesh"]]
         assert len(mesh["primitives"])==1
         prim=mesh["primitives"][0];attrs=prim["attributes"]
@@ -110,22 +110,41 @@ def sculpt_witch(encoded):
             wave=(.5+.5*math.sin(lobes*angle+.25*math.sin(3*angle)))**1.4
             ramp=max(0,min(1,(bottom+span-y)/span))
             return amp*wave*ramp*ramp
+        def facial_depth(x,y,z):
+            # Smooth localized relief: bridge, nose tip, recessed eye sockets,
+            # cheekbones and chin. Fade at the silhouette; no extra facial meshes.
+            front=max(0,min(1,z/.32))**2
+            def g(cx,cy,wx,wy):
+                return math.exp(-((x-cx)/wx)**2-((y-cy)/wy)**2)
+            nose=.105*g(0,.005,.105,.16)+.055*g(0,-.075,.105,.075)
+            eyes=-.047*(g(-.22,.15,.13,.085)+g(.22,.15,.13,.085))
+            cheeks=.025*(g(-.25,-.035,.15,.12)+g(.25,-.035,.15,.12))
+            chin=.035*g(0,-.34,.19,.10)
+            return front*(nose+eyes+cheeks+chin)
         pos=read(attrs["POSITION"]);nor=read(attrs["NORMAL"])
         changed=[];normal=[];e=.0001
+        field=facial_depth if face else dy
         for (x,y,z),(nx,ny,nz) in zip(pos,nor):
-            f=dy(x,y,z)
-            fx=(dy(x+e,y,z)-dy(x-e,y,z))/(2*e)
-            fy=(dy(x,y+e,z)-dy(x,y-e,z))/(2*e)
-            fz=(dy(x,y,z+e)-dy(x,y,z-e))/(2*e)
-            b=ny/max(.35,1+fy);a=nx-fx*b;c=nz-fz*b
+            f=field(x,y,z)
+            fx=(field(x+e,y,z)-field(x-e,y,z))/(2*e)
+            fy=(field(x,y+e,z)-field(x,y-e,z))/(2*e)
+            fz=(field(x,y,z+e)-field(x,y,z-e))/(2*e)
+            if face:
+                c=nz/max(.35,1+fz);a=nx-fx*c;b=ny-fy*c
+                changed.append((x,y,z+f))
+            else:
+                b=ny/max(.35,1+fy);a=nx-fx*b;c=nz-fz*b
+                changed.append((x,y+f,z))
             length=math.sqrt(a*a+b*b+c*c)
-            changed.append((x,y+f,z));normal.append((a/length,b/length,c/length) if length>1e-9 else (nx,ny,nz))
+            normal.append((a/length,b/length,c/length) if length>1e-9 else (nx,ny,nz))
         assert len(pos)==len(changed)==len(normal)
-        assert max(abs(a[1]-b[1]) for a,b in zip(pos,changed))>.03
-        new=copy.deepcopy(mesh);new["name"]=mesh["name"]+" sculpted hem"
+        axis=2 if face else 1
+        assert max(abs(a[axis]-b[axis]) for a,b in zip(pos,changed))>.03
+        new=copy.deepcopy(mesh);new["name"]=mesh["name"]+(" refined facial relief" if face else " sculpted hem")
         new["primitives"][0]["attributes"]["POSITION"]=write(changed,True)
         new["primitives"][0]["attributes"]["NORMAL"]=write(normal,False)
         node["mesh"]=len(m["meshes"]);m["meshes"].append(new)
+    deform("Face",0,0,1,1,face=True)
     deform("Pleated upper robe",.065,-.64,.27,7)
     deform("Flowing lower robe",.145,-.65,.42,9)
     deform("Hem",.145,-.65,.42,9)
@@ -133,7 +152,20 @@ def sculpt_witch(encoded):
     deform("Flowing mantle",.14,-1.4,.45,5)
     assert all(names[k]==v for k,v in rig.items())
     assert all(names[k]==v for k,v in grip.items())
-    m["asset"].setdefault("extras",{})["witchSculptPass"]=1
+    # Original costume stones are amethyst jewelry, not light sources.
+    # Reassign the shared crystal proxy mesh before the staff is baked separately.
+    materials=m["materials"]
+    old_crystal=next(i for i,mat in enumerate(materials) if mat["name"]=="Ice crystal")
+    materials[old_crystal]["emissiveFactor"]=[0,0,0]
+    jewel=len(materials)
+    materials.append({"name":"Witch non-emissive amethyst jewelry","doubleSided":True,
+        "pbrMetallicRoughness":{"baseColorFactor":[.31,.075,.43,1],"metallicFactor":.12,"roughnessFactor":.48},
+        "emissiveFactor":[0,0,0]})
+    for mesh in m["meshes"]:
+        for primitive in mesh["primitives"]:
+            if primitive["material"]==old_crystal:
+                primitive["material"]=jewel
+    m["asset"].setdefault("extras",{})["witchSculptPass"]=2
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
@@ -144,7 +176,7 @@ def sculpt_witch(encoded):
 def region(name,parent):
     if parent=="RDJ_Head":
         if name in FACE_PROXY:return None
-        if name=="Face":return ("face",0,0,2,.035,.88,"skin")
+        if name=="Face":return ("face",0,0,2,.025,.84,"skin")
         if name=="Hair back": return ("hair back",2,2,2,0,1,"hair")
         if name.startswith("Hair strand"): return (name,1,2,2,0,1,"hair")
         if name=="Open hood" or name.startswith("Hood edge") or name in ("Hood crest","Hood silver crest"):
@@ -213,8 +245,8 @@ def bake_witch(encoded):
             "emissiveTexture":{"index":em},"emissiveFactor":emission_factor})
         return i
     baked={category:material(category,roughness,metal,ef) for category,roughness,metal,ef in (
-        ("skin",.83,0,[0,0,0]),("hair",.90,0,[0,0,0]),("cloth",.91,0,[.22,.18,.30]),
-        ("armor",.72,.12,[.35,.25,.48]),("metal",.62,.22,[.25,.30,.42]),
+        ("skin",.86,0,[0,0,0]),("hair",.90,0,[0,0,0]),("cloth",.91,0,[0,0,0]),
+        ("armor",.72,.12,[0,0,0]),("metal",.62,.22,[0,0,0]),
         ("wood",.86,0,[0,0,0]),("crystal",.40,0,[.85,1,1]))}
     entries=[];bounds={}
     for i,node in enumerate(nodes):
@@ -246,18 +278,19 @@ def bake_witch(encoded):
             cap=abs(ny)>max(abs(nx),abs(nz))*1.5
             side_face=abs(nx)>abs(nz)*1.20
             tile=side if side_face else front if nz>=0 else back
+            if group=="face":
+                # All front and cheek triangles share one continuous projection.
+                # Only the rear hemisphere uses the hair tile.
+                tile=front if (a[2]+b[2]+c[2])/3 >= (lo[2]+hi[2])*.5 else back
             for x,y,z in (a,b,c):
                 h=norm(z,lo[2],hi[2]) if side_face else norm(x,lo[0],hi[0])
                 if (side_face and nx>0) or (not side_face and nz<0):h=1-h
                 vertical=y0+(y1-y0)*(1-norm(y,lo[1],hi[1]))
                 if group=="face":
-                    # Only the continuous front face carries the complete facial
-                    # painting. Cheeks use edge colors and caps avoid the eyes.
-                    if side_face:
-                        h=(.06+.10*h) if nx<0 else (.84+.10*h)
-                    elif nz>=0:
-                        h=.055+.89*h
-                        if cap:vertical=.05+.07*norm(z,lo[2],hi[2]) if ny>0 else .79+.08*norm(z,lo[2],hi[2])
+                    # Avoid normal-dependent flips and jumps through the cheeks,
+                    # eyelids and lip line. Keep UV continuous on the visible face.
+                    h=.055+.89*norm(x,lo[0],hi[0])
+                    if tile==back:h=1-h
                 elif group=="staff shaft":
                     # Use the central shaft crop, with the same upright direction on each face.
                     h=.35+.30*h
@@ -282,7 +315,7 @@ def bake_witch(encoded):
         assert {k:v for k,v in a.items() if k!="mesh"}=={k:v for k,v in b.items() if k!="mesh"}
     assert binary[:len(original)]==original and len(views)==old_view_count+2+len(entries)
     assert len(accessors)==old_acc_count+len(entries)
-    m["asset"].setdefault("extras",{})["witchArtworkBake"]={"version":2,"mappedNodes":len(entries),"regions":sorted(bounds),"sourceSha256":PACK_SHA}
+    m["asset"].setdefault("extras",{})["witchArtworkBake"]={"version":3,"mappedNodes":len(entries),"regions":sorted(bounds),"sourceSha256":PACK_SHA}
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary

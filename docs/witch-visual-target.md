@@ -1,3 +1,5 @@
 # Ice witch visual correction v0.10.10
 
 Device screenshot v0.10.9 shows duplicated facial detail, oversized jewelry, straight robe hem and dark lighting. Preserve the approved source atlases and stable renderer; pre-bake cosmetic head, hood, body and garment changes, bury duplicate proxy facial features, sculpt existing skirt/cape hem vertices with matched trim displacement, narrow staff shaft and sleeve shapes, and add witch-only fill light. Keep all animated joints, grip and ice crystal socket unchanged. This is a procedural correction; visual acceptance requires device screenshot.
+
+Pass v0.10.11: user screenshot confirms improvement but face still distorted and costume jewels too bright. Use continuous facial UVs across cheeks, refine facial depth with smooth local displacement, restore non-emissive violet amethyst costume jewels, remove all clothing/metal emission and retain staff crystal emission. Preserve rig, garment shapes, source atlases, renderer and other enemies. CI validates that no active witch mesh except Ice crystal has nonzero emissive factor. Visual acceptance remains pending.
