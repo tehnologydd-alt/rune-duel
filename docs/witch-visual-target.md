@@ -1,0 +1,3 @@
+# Ice witch original art — v0.10.9
+
+First offline UV bake using the uploaded RuneDuel-Runtime-Art-v2.zip. Sixteen 256px padded tiles in two 1024px RGB atlases, original PNG provenance in manifest, seven material categories, no runtime GLB rewrite. Use original face, silver hair, decorated hood, bodice, robe, sleeves and ice staff. Existing 106 nodes, 11 rig joints, vertex and normal accessors, staff grip and renderer unchanged. Rear bodice and other unavailable views are approximate from related source artwork. Texture proportions and layered clothing geometry need visual review on Android before acceptance. Guardian and dragon assets unchanged.
