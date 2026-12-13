@@ -94,6 +94,15 @@ for kind in ("guardian", "witch", "dragon"):
         texture_count, resolution = ({"guardian": 9, "witch": 17, "dragon": 12}[kind], 256) if refined else ((7, 96) if kind == "guardian" else (8, 128))
         if final_materials:
             texture_count += {"guardian": 3, "witch": 5, "dragon": 4}[kind]
+        guardian_surface = guardian_sculpted and model["asset"].get("extras", {}).get("guardianSurfacePass") == 1
+        if guardian_surface:
+            texture_count += 3
+            for mat in model["materials"]:
+                if mat["name"] in ("Slate", "Granite"):
+                    for ref, expected in ((mat["pbrMetallicRoughness"]["baseColorTexture"], "Guardian weathered fracture color"), (mat["normalTexture"], "Guardian carved fracture normal"), (mat["emissiveTexture"], "Guardian selective blue fracture emission")):
+                        assert model["images"][model["textures"][ref["index"]]["source"]]["name"] == expected
+                    assert mat["emissiveFactor"] == [.32,.66,1]
+            assert nodes[names["ShieldRune"]]["scale"][0] < .04
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
