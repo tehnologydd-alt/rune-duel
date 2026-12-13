@@ -136,6 +136,10 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             require(entity!=0){"Missing bone: $nodeName"}
             joints[name]=tm.getInstance(entity).also{require(it!=0){"Missing transform: $nodeName"}}
         }
+        for((child,parent) in SpatialHierarchy.parents(kind)){
+            val expected=model.getFirstEntityByName(SpatialHierarchy.nodeName(parent))
+            require(tm.getParent(joints.getValue(child))==expected){"Invalid parent: $child -> $parent"}
+        }
         val ui=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         helper=ui
         ui.setOpaque(false);ui.renderCallback=this;ui.attachTo(this)
@@ -151,10 +155,12 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             if(e!=null&&swap!=null&&r!=null&&v!=null&&model!=null&&helper?.isReadyToRender==true&&width>0&&height>0){
                 val state=frame(width.toFloat(),height.toFloat())
                 val tm=e.transformManager
-                tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
-                SpatialHierarchy.transforms(kind,state.pose).forEach{(name,transform)->
-                    tm.setTransform(joints.getValue(name),transform)
-                }
+                val transforms=SpatialHierarchy.transforms(kind,state.pose)
+                tm.openLocalTransformTransaction()
+                try{
+                    tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
+                    transforms.forEach{(name,transform)->tm.setTransform(joints.getValue(name),transform)}
+                }finally{tm.commitLocalTransformTransaction()}
                 if(r.beginFrame(swap,frameTimeNanos)){
                     r.render(v);r.endFrame()
                     if(!announced){announced=true;ready(true)}
