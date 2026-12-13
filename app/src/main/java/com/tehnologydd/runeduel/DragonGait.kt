@@ -97,7 +97,16 @@ internal object DragonGait {
         }
         var tail=body.local(V3(0f,.01f,-.79f))
         for(i in 1..4){
-            val dir=V3(.12f*sin(t*1.20f-i*.65f)-v.x*.30f*i/4f,-.21f+.07f*i,-1f).unit()
+            // Curve around the left rear flank so the tail is visible from the
+            // fixed front camera without disconnecting it from the body.
+            val base=when(i){
+                1->V3(-.46f,-.22f,-.86f)
+                2->V3(-.94f,-.16f,-.31f)
+                3->V3(-.98f,.10f,.08f)
+                else->V3(-.90f,.30f,.38f)
+            }
+            val wave=.10f*sin(t*1.20f-i*.65f)
+            val dir=(base+V3(wave-v.x*.12f*i/4f,.035f*sin(t*1.5f-i),wave*.65f)).unit()
             val b=Bone3(tail,dir,90f)
             bones["Tail$i"]=b
             tail=b.local(V3(0f,-.52f,0f))
