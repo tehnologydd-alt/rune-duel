@@ -17,42 +17,44 @@ import com.tehnologydd.runeduel.domain.EnemyKind
 import java.nio.ByteBuffer
 import kotlin.math.*
 
-internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float){
+internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT){
     fun project(v:V3):Offset{
         val point=origin+pose.world(v)
         val z=(-point.z).coerceAtLeast(.05f)
         return Offset(width*.5f+focal*point.x/z,height*.5f-focal*point.y/z)
     }
     val feet get()=project(V3(0f,0f,0f))
-    val rigHeight get()=(feet.y-project(V3(0f,GuardianGait.HEIGHT,0f)).y).coerceAtLeast(1f)
+    val rigHeight get()=(feet.y-project(V3(0f,modelHeight,0f)).y).coerceAtLeast(1f)
     val anchors get()=RigAnchors(project(pose.cast),project(pose.impact),project(pose.ward))
     fun rootMatrix():FloatArray=Bone3(origin+pose.travel,heading=pose.yaw).matrix()
     companion object {
         const val FOV=40.0
-        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean):GuardianFrame3{
+        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,kind:EnemyKind=EnemyKind.GUARDIAN):GuardianFrame3{
             val focal=h*.5f/tan((FOV*.5*PI/180).toFloat())
-            val feet=ArenaPerspective.enemyFeet(w,h,EnemyKind.GUARDIAN)
-            val desired=ArenaPerspective.enemyHeight(w,h,EnemyKind.GUARDIAN).coerceAtLeast(1f)
-            val distance=focal*GuardianGait.HEIGHT/desired
+            val feet=ArenaPerspective.enemyFeet(w,h,kind)
+            val desired=ArenaPerspective.enemyHeight(w,h,kind).coerceAtLeast(1f)
+            val modelHeight=if(kind==EnemyKind.WITCH)WitchFlight.HEIGHT else GuardianGait.HEIGHT
+            val distance=focal*modelHeight/desired
             val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
-            return GuardianFrame3(GuardianGait.sample(time,attack,guard,hit,dead),origin,focal,w,h)
+            val pose=if(kind==EnemyKind.WITCH)WitchFlight.sample(time,attack,guard,hit,dead) else GuardianGait.sample(time,attack,guard,hit,dead)
+            return GuardianFrame3(pose,origin,focal,w,h,modelHeight)
         }
     }
 }
 internal val LocalGuardian3D=compositionLocalOf{false}
 
 @Composable
-internal fun Guardian3DLayer(modifier:Modifier,frame:(Float,Float)->GuardianFrame3,onReady:(Boolean)->Unit){
+internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onReady:(Boolean)->Unit){
     val currentFrame by rememberUpdatedState(frame)
     val currentReady by rememberUpdatedState(onReady)
-    AndroidView(modifier=modifier,factory={context->
-        GuardianTexture(context,{w,h->currentFrame(w,h)},{currentReady(it)})
-    },onReset=null,onRelease={it.release()})
+    key(kind){AndroidView(modifier=modifier,factory={context->
+        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)})
+    },onReset=null,onRelease={it.release()})}
 }
 
 /** Filament runs only while attached to a window. TextureView allows the
  * ordinary Compose arena below and 2D magical effects above to stay intact. */
-private class GuardianTexture(context:Context,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit):
+private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit):
     TextureView(context),Choreographer.FrameCallback,UiHelper.RendererCallback {
     private var engine:Engine?=null
     private var renderer:Renderer?=null
@@ -112,14 +114,16 @@ private class GuardianTexture(context:Context,private val frame:(Float,Float)->G
         val provider=UbershaderProvider(e);material=provider
         val al=AssetLoader(e,provider,EntityManager.get());loader=al
         val rl=ResourceLoader(e,true);resources=rl
-        val data=context.assets.open("models/guardian_prototype.glb.b64").bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
+        val modelPath=if(kind==EnemyKind.WITCH)"models/witch_prototype.glb.b64" else "models/guardian_prototype.glb.b64"
+        val data=context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
         val buffer=ByteBuffer.allocateDirect(data.size).apply{put(data);flip()}
         val model=al.createAsset(buffer)?:error("Invalid guardian GLB")
         asset=model
         rl.loadResources(model);model.releaseSourceData()
         s.addEntities(model.entities)
         val tm=e.transformManager
-        for(name in listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")){
+        val names=if(kind==EnemyKind.WITCH)WitchFlight.jointNames else listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")
+        for(name in names){
             val entity=model.getFirstEntityByName(name)
             require(entity!=0){"Missing bone: $name"}
             joints[name]=tm.getInstance(entity)
@@ -168,7 +172,7 @@ private class GuardianTexture(context:Context,private val frame:(Float,Float)->G
         release();super.onDetachedFromWindow()
     }
     private fun fail(t:Throwable){
-        Log.e("RuneDuel3D","Guardian rendering failed; retaining 2D fallback",t)
+        Log.e("RuneDuel3D","Enemy rendering failed; retaining 2D fallback",t)
         failed=true;release()
     }
     fun release(){
