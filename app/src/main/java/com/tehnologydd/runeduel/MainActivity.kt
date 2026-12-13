@@ -217,8 +217,8 @@ fun RuneDuelApp() {
                     Text("Графика арены",color=Gold,fontWeight=FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
-                            Text("3D-страж · эксперимент",fontSize=13.sp,color=Gold)
-                            Text("Объёмная тестовая модель и постановка стоп. Ведьма и дракон пока 2D.",fontSize=11.sp,color=Muted)
+                            Text("3D-противники · эксперимент",fontSize=13.sp,color=Gold)
+                            Text("Страж и ведьма — объёмные модели. Дракон пока 2D. Руки мага без изменений.",fontSize=11.sp,color=Muted)
                         }
                         Switch(checked=guardian3D,onCheckedChange={guardian3D=it;prefs.edit().putBoolean("guardian_3d",it).apply()})
                     }
