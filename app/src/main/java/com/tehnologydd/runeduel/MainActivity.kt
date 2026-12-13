@@ -135,6 +135,7 @@ fun RuneDuelApp() {
         if(!ProgressStore.save(context,next)){progressMessage="Не удалось сохранить развитие";return false}
         progress=next;return true
     }
+    var guardian3D by remember{mutableStateOf(prefs.getBoolean("guardian_3d",false))}
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var effects by remember { mutableStateOf(prefs.getBoolean("effects", true)) }
     val destination = Destination.valueOf(selected)
@@ -152,7 +153,7 @@ fun RuneDuelApp() {
     }
     BackHandler(destination != Destination.DUEL) { selected = Destination.DUEL.name }
     MaterialTheme(colorScheme = scheme) {
-      CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance,LocalRigProfile provides rigProfile){
+      CompositionLocalProvider(LocalArtRevision provides artRevision,LocalMageAppearance provides appearance,LocalRigProfile provides rigProfile,LocalGuardian3D provides guardian3D){
         if(rigEditor)RigEditor(rigProfile,appearance,onApply={map->
             if(RigProfiles.save(context,map)){rigProfile=map;true}else false
         },onClose={rigEditor=false})
@@ -214,6 +215,13 @@ fun RuneDuelApp() {
                     SettingRow("Подсказка руны", guide) { guide = it }
                     HorizontalDivider()
                     Text("Графика арены",color=Gold,fontWeight=FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text("3D-страж · эксперимент",fontSize=13.sp,color=Gold)
+                            Text("Объёмная тестовая модель и постановка стоп. Ведьма и дракон пока 2D.",fontSize=11.sp,color=Muted)
+                        }
+                        Switch(checked=guardian3D,onCheckedChange={guardian3D=it;prefs.edit().putBoolean("guardian_3d",it).apply()})
+                    }
                     Text(artMessage,fontSize=12.sp,color=Muted)
                     Button(onClick={artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing,modifier=Modifier.fillMaxWidth()){Text(if(importing)"Импорт…" else "Установить набор графики ZIP")}
                     Text("Набор хранится на телефоне. Интернет не нужен.",fontSize=11.sp,color=Muted)
