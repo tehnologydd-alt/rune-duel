@@ -191,7 +191,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             lm.setIntensity(instance,lumens*h*h)
         }
         // Camera faces -Z: fill is in front, rim behind the character.
-        place(fill,-.40f,.66f,.80f,185000f)
+        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,240000f)
+        else place(fill,-.40f,.66f,.80f,185000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
     }

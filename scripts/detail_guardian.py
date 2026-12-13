@@ -9,7 +9,7 @@ def detail_guardian(encoded, decode_rgb, png_chunk):
     size,bt=struct.unpack_from("<2I",raw,20+n)
     assert bt==0x004e4942 and len(raw)==28+n+size
     binary=bytearray(raw[28+n:])
-    assert m["asset"]["extras"]["guardianSculptPass"]==1
+    assert m["asset"]["extras"]["guardianSculptPass"]==2
     stone=[x for x in m["materials"] if x["name"] in ("Slate","Granite")]
     assert len(stone)==2
     def read_texture(idx):
@@ -36,9 +36,9 @@ def detail_guardian(encoded, decode_rgb, png_chunk):
                     near.append(((u-sx)**2+(v-sy)**2,sx,sy,seed))
             a,b=sorted(near)[:2]
             d=(b[0]-a[0])/(2*math.hypot(a[1]-b[1],a[2]-b[2]))
-            groove=math.exp(-(d/1.10)**2)
+            groove=math.exp(-(d/1.05)**2) * (.32+.68*max(a[3],b[3])) if (a[3]+b[3])%1>.53 else 0
             # Most fractures are dark. Only selected veins carry cold magic.
-            active=(a[3]+b[3])%1>.78
+            active=(a[3]+b[3])%1>.89
             luminous=math.exp(-(d/.54)**2) if active else 0
             depth.append(groove)
             glow.append(luminous)
@@ -52,17 +52,17 @@ def detail_guardian(encoded, decode_rgb, png_chunk):
             d=depth[i];e=glow[i];moss=weather[i]
             lip=max(0,dep(x-2,y)-d)*.13
             for c in range(3):
-                old=color[k+c]
+                old=color[k+c]*.48+(148+15*math.sin(x*.047+math.sin(y*.058)*1.8)+8*math.cos(y*.079+x*.052)+rng.uniform(-5,5))*.52
                 tint=(.91,1.08,.76)[c]
-                base.append(clamp(old*(1-.66*d+lip)*(1-moss)+old*tint*moss+e*(3,16,32)[c]))
-                emission.append(clamp(e*(14,104,238)[c]))
-            nx=(normals[k]-127.5)/127.5 + .90*(dep(x+1,y)-dep(x-1,y))
-            ny=(normals[k+1]-127.5)/127.5 - .90*(dep(x,y+1)-dep(x,y-1))
+                base.append(clamp(old*(1-.43*d+lip*.55)*(1-moss)+old*tint*moss+e*(2,9,18)[c]))
+                emission.append(clamp(e*(12,94,225)[c]))
+            nx=(normals[k]-127.5)/127.5*.42 + .55*(dep(x+1,y)-dep(x-1,y))
+            ny=(normals[k+1]-127.5)/127.5*.42 - .55*(dep(x,y+1)-dep(x,y-1))
             nz=max(.15,(normals[k+2]-127.5)/127.5)
             l=math.sqrt(nx*nx+ny*ny+nz*nz)
             normal.extend(clamp(127.5+127.5*a/l) for a in (nx,ny,nz))
-    assert sum(v>80 for v in emission[2::3])>100
-    assert sum(v>80 for v in emission[2::3])<W*W//8
+    assert sum(v>80 for v in emission[2::3])>30
+    assert sum(v>80 for v in emission[2::3])<W*W//20
     def append_texture(name,pixels):
         rows=b"".join(b"\0"+pixels[y*W*3:(y+1)*W*3] for y in range(W))
         png=bytes.fromhex("89504e470d0a1a0a")+png_chunk(b"IHDR",struct.pack(">2I5B",W,W,8,2,0,0,0))+png_chunk(b"IDAT",zlib.compress(rows,9))+png_chunk(b"IEND",b"")
@@ -78,10 +78,10 @@ def detail_guardian(encoded, decode_rgb, png_chunk):
     em=append_texture("Guardian selective blue fracture emission",emission)
     for mat in stone:
         mat["pbrMetallicRoughness"]["baseColorTexture"]={"index":b}
-        mat["pbrMetallicRoughness"]["baseColorFactor"]=[.75,.76,.69,1] if mat["name"]=="Granite" else [.49,.51,.49,1]
-        mat["normalTexture"]={"index":nrm,"scale":1}
+        mat["pbrMetallicRoughness"]["baseColorFactor"]=[.83,.82,.76,1] if mat["name"]=="Granite" else [.69,.70,.65,1]
+        mat["normalTexture"]={"index":nrm,"scale":.72}
         mat["emissiveTexture"]={"index":em}
-        mat["emissiveFactor"]=[.32,.66,1]
+        mat["emissiveFactor"]=[.24,.48,.74]
     nodes={x["name"]:x for x in m["nodes"]}
     # Replace the broad shield lamp with a small focal jewel and four thin rune strokes.
     nodes["ShieldRune"]["scale"]=[.035,.066,.022]
@@ -92,7 +92,7 @@ def detail_guardian(encoded, decode_rgb, png_chunk):
     # Chest crystal becomes narrower; the surrounding stone remains visible.
     nodes["Core"]["scale"]=[.094,.192,.060]
     nodes["Chest core setting"]["scale"]=[.175,.245,.050]
-    m["asset"]["extras"]["guardianSurfacePass"]=1
+    m["asset"]["extras"]["guardianSurfacePass"]=2
     binary.extend(b"\0"*((-len(binary))%4))
     m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode()

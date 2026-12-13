@@ -87,21 +87,22 @@ for kind in ("guardian", "witch", "dragon"):
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
     generator = model["asset"].get("generator", "")
     sculpted = kind == "dragon" and model["asset"].get("extras", {}).get("dragonSculptPass") == 1
-    guardian_sculpted = kind == "guardian" and model["asset"].get("extras", {}).get("guardianSculptPass") == 1
+    guardian_sculpted = kind == "guardian" and model["asset"].get("extras", {}).get("guardianSculptPass") in (1,2)
+    guardian_ornate = guardian_sculpted and model["asset"]["extras"]["guardianSculptPass"] == 2
     final_materials = generator == f"Rune Duel {kind} material pass 3"
     refined = final_materials or generator == f"Rune Duel {kind} material pass 2"
     if refined or generator == f"Rune Duel {kind} art pass 1":
         texture_count, resolution = ({"guardian": 9, "witch": 17, "dragon": 12}[kind], 256) if refined else ((7, 96) if kind == "guardian" else (8, 128))
         if final_materials:
             texture_count += {"guardian": 3, "witch": 5, "dragon": 4}[kind]
-        guardian_surface = guardian_sculpted and model["asset"].get("extras", {}).get("guardianSurfacePass") == 1
+        guardian_surface = guardian_sculpted and model["asset"].get("extras", {}).get("guardianSurfacePass") in (1,2)
         if guardian_surface:
             texture_count += 3
             for mat in model["materials"]:
                 if mat["name"] in ("Slate", "Granite"):
                     for ref, expected in ((mat["pbrMetallicRoughness"]["baseColorTexture"], "Guardian weathered fracture color"), (mat["normalTexture"], "Guardian carved fracture normal"), (mat["emissiveTexture"], "Guardian selective blue fracture emission")):
                         assert model["images"][model["textures"][ref["index"]]["source"]]["name"] == expected
-                    assert mat["emissiveFactor"] == [.32,.66,1]
+                    assert mat["emissiveFactor"] == ([.24,.48,.74] if guardian_ornate else [.32,.66,1])
             assert nodes[names["ShieldRune"]]["scale"][0] < .04
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
@@ -160,7 +161,7 @@ for kind in ("guardian", "witch", "dragon"):
             for view in model["bufferViews"]:
                 assert view.get("byteOffset", 0) % 4 == 0
                 assert view.get("byteOffset", 0) + view["byteLength"] <= binary_length
-            assert len(nodes) == (240 if sculpted else 110 if guardian_sculpted else {"guardian": 88, "witch": 106, "dragon": 226}[kind])
+            assert len(nodes) == (240 if sculpted else 118 if guardian_ornate else 110 if guardian_sculpted else {"guardian": 88, "witch": 106, "dragon": 226}[kind])
             if guardian_sculpted:
                 assert model["meshes"][nodes[names["HeadStone"]]["mesh"]]["name"] == "Guardian carved cranium"
                 assert model["meshes"][nodes[names["Shield"]]["mesh"]]["name"] == "Guardian shield pointed frame"
@@ -171,6 +172,13 @@ for kind in ("guardian", "witch", "dragon"):
                         assert parents[names[f"{side} layered chest stone {k}"]] == names["RDJ_Torso"]
                 for k in range(4):
                     assert parents[names[f"Shield rune branch {k}"]] == names["RDJ_RForearm"]
+                if guardian_ornate:
+                    assert model["meshes"][nodes[names["HammerHead"]]["mesh"]]["name"] == "Guardian carved hammer head"
+                    for side in "LR":
+                        for j in range(2):
+                            assert parents[names[f"{side} hammer rune {j}"]] == names["HammerWeapon"]
+                    for j in range(4):
+                        assert parents[names[f"Shield bronze fillet {j}"]] == names["RDJ_RForearm"]
                 triangles = sum(model["accessors"][p["attributes"]["POSITION"]]["count"]//3 for n in nodes if "mesh" in n for p in model["meshes"][n["mesh"]]["primitives"])
                 assert triangles < 30000
             print(f"{kind}: refined 256px PBR maps, unchanged node budget")

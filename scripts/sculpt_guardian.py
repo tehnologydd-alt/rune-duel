@@ -103,7 +103,7 @@ def sculpt_guardian(encoded):
     change("Central forehead crest",mesh=stone,scale=[.085,.145,.055])
     change("Chest",mesh=chest_mesh,scale=[.98,.70,.63])
     change("Waist",mesh=dark,scale=[.58,.30,.48])
-    change("Breastplate",mesh=dark,scale=[.68,.51,.15])
+    change("Breastplate",mesh=chest_mesh,scale=[.76,.55,.15])
     change("Core",mesh=crystal,scale=[.145,.23,.075])
     change("Chest core setting",mesh=setting,scale=[.22,.30,.05])
     change("Shield",mesh=frame,scale=[.60,.78,.16])
@@ -118,7 +118,7 @@ def sculpt_guardian(encoded):
         change(side+" cheek stone",mesh=stone,translation=[sign*.143,.038,.175],scale=[.13,.17,.13])
         add(side+" temple stone","RDJ_Head",stone,[sign*.158,.235,.123],[.13,.13,.16],sign*.18)
         change(side+"Pauldron",mesh=paul,scale=[.51,.35,.51])
-        change(side+" shoulder metal face",mesh=stone,translation=[sign*.070,-.005,.226],scale=[.36,.18,.10])
+        change(side+" shoulder metal face",mesh=frame,translation=[sign*.070,-.005,.226],scale=[.32,.14,.055])
         change(side+" shoulder bronze trim",mesh=dark,scale=[.26,.027,.018])
         for k in range(2):
             add(side+" shoulder overlapping "+str(k),"RDJ_"+side+"UpperArm",paul,[sign*(.072+.027*k),-.09-.075*k,.145],[.40-.045*k,.19,.24],sign*.18)
@@ -127,13 +127,13 @@ def sculpt_guardian(encoded):
         change(side+" bracer plate",mesh=dark,scale=[.23,.26,.075])
         change(side+"UpperStone",mesh=stone,scale=[.37,.53,.39])
         change(side+"Knee",mesh=stone,scale=[.37,.25,.40])
-        change(side+"LowerStone",mesh=dark,scale=[.32,.49,.36])
+        change(side+"LowerStone",mesh=stone,scale=[.32,.49,.36])
         change(side+" shin armor",mesh=stone,scale=[.24,.33,.075])
         change(side+" shin engraving",mesh=crystal,scale=[.043,.145,.025])
-        change(side+"Boot",mesh=dark,scale=[.38,.17,.53])
+        change(side+"Boot",mesh=stone,scale=[.38,.17,.53])
         for k in range(3):
             y=.48-.15*k
-            add(side+" layered chest stone "+str(k),"RDJ_Torso",stone,[sign*(.24-.025*k),y,.298],[.37-.04*k,.20,.15],sign*.31)
+            add(side+" layered chest stone "+str(k),"RDJ_Torso",stone,[sign*(.23-.023*k),y,.294],[.39-.045*k,.18,.105],-sign*.38)
         add(side+" hip armor","RDJ_Torso",dark,[sign*.245,-.045,.15],[.24,.22,.18],sign*.13)
         add(side+" shield edge stone","RDJ_RForearm",dark,[sign*.16,-.14,.37],[.13,.43,.065],sign*.14)
     # A line-shaped diamond rune is physically raised on the shield surface.
@@ -144,14 +144,27 @@ def sculpt_guardian(encoded):
     model["materials"][4]["emissiveFactor"]=[.055,.32,1]
     for name,before in protected.items():
         assert json.dumps(nodes[names[name]],sort_keys=True)==before,name
+    # Change cosmetic weapon surfaces only after verifying the complete original assembly.
+    # Keep all original translations, rotations, grip nodes, shaft and attack socket.
+    hammer_contour=[(-.5,-.25),(-.32,-.5),(.32,-.5),(.5,-.25),(.5,.25),(.32,.5),(-.32,.5),(-.5,.25)]
+    hammer_stone=poly("Guardian carved hammer head",1,hammer_contour,scales=(.76,1,1,.8),ridge=.06)
+    change("HammerHead",mesh=hammer_stone)
+    change("HammerInlay",mesh=crystal,scale=[.095,.16,.055])
+    change("Hammer front engraving",mesh=setting,scale=[.19,.22,.022])
+    for sign,side in ((-1,"L"),(1,"R")):
+        change(side+" hammer endplate",mesh=frame)
+        for j in range(2):
+            add(side+" hammer rune "+str(j),"HammerWeapon",crystal,[sign*(.11+.048*j),.56,.172],[.024,.085-.015*j,.018],sign*.36)
+    for j,(x,y,angle) in enumerate(((-.185,.055,-.16),(.185,.055,.16),(-.12,-.33,-.43),(.12,-.33,.43))):
+        add("Shield bronze fillet "+str(j),"RDJ_RForearm",setting,[x,y,.396],[.036,.19,.024],angle)
     for name,(before,children) in rig.items():
         n=nodes[names[name]]
         assert {k:v for k,v in n.items() if k!="children"}==before
         assert n.get("children",[])[:len(children)]==children
-    assert len(nodes)==110 and len(rig)==14
+    assert len(nodes)==118 and len(rig)==14
     triangles=sum(model["accessors"][p["attributes"]["POSITION"]]["count"]//3 for n in nodes if "mesh" in n for p in model["meshes"][n["mesh"]]["primitives"])
     assert triangles<30000
-    model["asset"].setdefault("extras",{})["guardianSculptPass"]=1
+    model["asset"].setdefault("extras",{})["guardianSculptPass"]=2
     model["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(model,separators=(",",":")).encode()
     js+=b" "*((-len(js))%4)
