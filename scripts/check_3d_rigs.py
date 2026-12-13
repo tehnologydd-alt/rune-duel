@@ -84,8 +84,10 @@ for kind in ("guardian", "witch", "dragon"):
     for child, parent in expected.items():
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
-    if model["asset"].get("generator") in ("Rune Duel guardian art pass 1", "Rune Duel witch art pass 1", "Rune Duel dragon art pass 1"):
-        texture_count, resolution = (7, 96) if kind == "guardian" else (8, 128)
+    generator = model["asset"].get("generator", "")
+    refined = generator == f"Rune Duel {kind} material pass 2"
+    if refined or generator == f"Rune Duel {kind} art pass 1":
+        texture_count, resolution = ({"guardian": 9, "witch": 17, "dragon": 12}[kind], 256) if refined else ((7, 96) if kind == "guardian" else (8, 128))
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
@@ -116,12 +118,28 @@ for kind in ("guardian", "witch", "dragon"):
                 assert model["accessors"][attrs["NORMAL"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
                 if "baseColorTexture" in mat:
                     assert model["accessors"][attrs["TEXCOORD_0"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
+        if refined:
+            assert sum("normalTexture" in m for m in model["materials"]) == {"guardian": 4, "witch": 8, "dragon": 8}[kind]
+            for mat in model["materials"]:
+                pbr = mat["pbrMetallicRoughness"]
+                for key in ("baseColorTexture", "metallicRoughnessTexture"):
+                    if key in pbr:
+                        assert 0 <= pbr[key]["index"] < texture_count
+                if "normalTexture" in mat:
+                    assert 0 <= mat["normalTexture"]["index"] < texture_count
+                    assert "baseColorTexture" in pbr and "metallicRoughnessTexture" in pbr
+                    assert 0 < mat["normalTexture"].get("scale", 1) <= 1
+            for view in model["bufferViews"]:
+                assert view.get("byteOffset", 0) % 4 == 0
+                assert view.get("byteOffset", 0) + view["byteLength"] <= binary_length
+            assert len(nodes) == {"guardian": 88, "witch": 106, "dragon": 226}[kind]
+            print(f"{kind}: refined 256px PBR maps, unchanged node budget")
         if kind == "dragon":
             for mat in model["materials"]:
                 normal = mat.get("normalTexture")
                 if normal:
                     assert 0 <= normal["index"] < texture_count
-            assert sum("normalTexture" in mat for mat in model["materials"]) == 5
+            assert sum("normalTexture" in mat for mat in model["materials"]) == (8 if refined else 5)
             # Mobile geometry budget counts each instance, not just unique meshes.
             triangles = sum(
                 model["accessors"][primitive["attributes"]["POSITION"]]["count"] // 3
