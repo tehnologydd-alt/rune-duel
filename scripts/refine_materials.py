@@ -2,6 +2,7 @@
 import argparse, base64, json, shutil, struct, zlib
 from pathlib import Path
 from sculpt_dragon import sculpt_dragon
+from sculpt_guardian import sculpt_guardian
 
 CONFIG = {
  "guardian":{"Slate":(0,1,.95,.78),"Granite":(0,1,.98,.8),"Dark Iron":(.8,.85,.68,.58),"Bronze":(.92,.86,.6,.5)},
@@ -120,5 +121,6 @@ def main():
         path=Path("models")/f"{kind}_prototype.glb.b64"
         result=refine((src/path).read_text(),kind)
         if kind=="dragon": result=sculpt_dragon(result)
+        if kind=="guardian": result=sculpt_guardian(result)
         (dst/path).write_text(result,encoding="ascii")
 if __name__=="__main__": main()

@@ -87,6 +87,7 @@ for kind in ("guardian", "witch", "dragon"):
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
     generator = model["asset"].get("generator", "")
     sculpted = kind == "dragon" and model["asset"].get("extras", {}).get("dragonSculptPass") == 1
+    guardian_sculpted = kind == "guardian" and model["asset"].get("extras", {}).get("guardianSculptPass") == 1
     final_materials = generator == f"Rune Duel {kind} material pass 3"
     refined = final_materials or generator == f"Rune Duel {kind} material pass 2"
     if refined or generator == f"Rune Duel {kind} art pass 1":
@@ -150,7 +151,19 @@ for kind in ("guardian", "witch", "dragon"):
             for view in model["bufferViews"]:
                 assert view.get("byteOffset", 0) % 4 == 0
                 assert view.get("byteOffset", 0) + view["byteLength"] <= binary_length
-            assert len(nodes) == (240 if sculpted else {"guardian": 88, "witch": 106, "dragon": 226}[kind])
+            assert len(nodes) == (240 if sculpted else 110 if guardian_sculpted else {"guardian": 88, "witch": 106, "dragon": 226}[kind])
+            if guardian_sculpted:
+                assert model["meshes"][nodes[names["HeadStone"]]["mesh"]]["name"] == "Guardian carved cranium"
+                assert model["meshes"][nodes[names["Shield"]]["mesh"]]["name"] == "Guardian shield pointed frame"
+                for side in "LR":
+                    for k in range(2):
+                        assert parents[names[f"{side} shoulder overlapping {k}"]] == names[f"RDJ_{side}UpperArm"]
+                    for k in range(3):
+                        assert parents[names[f"{side} layered chest stone {k}"]] == names["RDJ_Torso"]
+                for k in range(4):
+                    assert parents[names[f"Shield rune branch {k}"]] == names["RDJ_RForearm"]
+                triangles = sum(model["accessors"][p["attributes"]["POSITION"]]["count"]//3 for n in nodes if "mesh" in n for p in model["meshes"][n["mesh"]]["primitives"])
+                assert triangles < 30000
             print(f"{kind}: refined 256px PBR maps, unchanged node budget")
         if kind == "dragon":
             for mat in model["materials"]:
