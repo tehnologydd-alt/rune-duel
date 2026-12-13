@@ -124,7 +124,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         } finally { beat=null;lastBeat=false;report(false) }
     }
     val enableGuardian3D=LocalGuardian3D.current
-    var guardianReady by remember(enableGuardian3D,battle.enemyKind){mutableStateOf(false)}
+    var guardianReady by remember(enableGuardian3D,battle.enemyKind,artRevision){mutableStateOf(false)}
+    var guardianArtwork by remember(enableGuardian3D,battle.enemyKind,artRevision){mutableIntStateOf(0)}
     fun guardianFrame(w:Float,h:Float):GuardianFrame3{
         val p=phase.value
         val current=beat
@@ -148,7 +149,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         if(enableGuardian3D&&guardianReady)Canvas(Modifier.fillMaxSize()){
             drawSpatialGroundShadow(guardianFrame(size.width,size.height),battle.enemyKind)
         }
-        if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),battle.enemyKind,::guardianFrame){guardianReady=it}
+        if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),battle.enemyKind,::guardianFrame,onArtwork={guardianArtwork=it}){guardianReady=it}
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
             val p=phase.value
@@ -306,7 +307,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 }
             }
         }
-        if(enableGuardian3D)Text(if(guardianReady)"3D · прототип" else "3D · загрузка / 2D резерв",color=Gold,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Night.copy(alpha=.65f)).padding(3.dp))
+        if(enableGuardian3D)Text(if(guardianReady&&guardianArtwork>0)"3D · оригинал $guardianArtwork/3" else if(guardianReady)"3D · прототип" else "3D · загрузка / 2D резерв",color=Gold,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Night.copy(alpha=.65f)).padding(3.dp))
         beat?.let{current->
             Column(Modifier.align(Alignment.TopCenter).padding(top=76.dp).background(Night.copy(alpha=.78f),RoundedCornerShape(6.dp)).padding(horizontal=8.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 current.effects.forEach{e->

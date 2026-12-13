@@ -50,17 +50,19 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
 internal val LocalGuardian3D=compositionLocalOf{false}
 
 @Composable
-internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onReady:(Boolean)->Unit){
+internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onArtwork:(Int)->Unit={},onReady:(Boolean)->Unit){
     val currentFrame by rememberUpdatedState(frame)
     val currentReady by rememberUpdatedState(onReady)
-    key(kind){AndroidView(modifier=modifier,factory={context->
-        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)})
+    val currentArtwork by rememberUpdatedState(onArtwork)
+    val artRevision=LocalArtRevision.current
+    key(kind,artRevision){AndroidView(modifier=modifier,factory={context->
+        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)},{currentArtwork(it)})
     },onReset=null,onRelease={it.release()})}
 }
 
 /** Filament runs only while attached to a window. TextureView allows the
  * ordinary Compose arena below and 2D magical effects above to stay intact. */
-private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit):
+private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit,private val artwork:(Int)->Unit):
     TextureView(context),Choreographer.FrameCallback,UiHelper.RendererCallback {
     private var engine:Engine?=null
     private var renderer:Renderer?=null
@@ -143,10 +145,20 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val rl=ResourceLoader(e,true);resources=rl
         val modelPath="models/"+kind.name.lowercase()+"_prototype.glb.b64"
         val data=context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
-        val buffer=ByteBuffer.allocateDirect(data.size).apply{put(data);flip()}
-        val model=al.createAsset(buffer)?:error("Invalid guardian GLB")
+        val projected=if(kind==EnemyKind.GUARDIAN)GuardianArtworkProjection.apply(context,data) else GuardianArtworkProjection.Result(data,0)
+        fun load(bytes:ByteArray):FilamentAsset{
+            val buffer=ByteBuffer.allocateDirect(bytes.size).apply{put(bytes);flip()}
+            val candidate=al.createAsset(buffer)?:error("Invalid GLB")
+            try{rl.loadResources(candidate);candidate.releaseSourceData();return candidate}
+            catch(t:Exception){al.destroyAsset(candidate);throw t}
+        }
+        var regions=projected.regions
+        val model=if(regions>0)try{load(projected.bytes)}catch(t:Exception){
+            Log.w("RuneDuel3D","Projected model rejected; using original 3D",t)
+            regions=0;load(data)
+        }else load(data)
         asset=model
-        rl.loadResources(model);model.releaseSourceData()
+        artwork(regions)
         s.addEntities(model.entities)
         val rm=e.renderableManager
         for(entity in model.entities){
@@ -259,6 +271,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     }
     fun release(){
         running=false
+        artwork(0)
         Choreographer.getInstance().removeFrameCallback(this)
         if(announced){announced=false;ready(false)}
         val e=engine?:return
