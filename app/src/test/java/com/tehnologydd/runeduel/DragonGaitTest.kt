@@ -51,4 +51,12 @@ class DragonGaitTest {
     @Test fun defeatedDragonStopsMoving(){
         assertEquals(DragonGait.sample(1f,1f,0f,0f,true),DragonGait.sample(6f,0f,1f,1f,true))
     }
+    @Test fun tailTipExtendsBeyondBodyFromFrontView(){
+        for(i in 0..200){
+            val p=DragonGait.sample(i*.08f,.5f,.3f,.2f,false)
+            val tip=p.world(p.bones.getValue("Tail4").local(V3(0f,-.52f,0f)))
+            val body=p.world(p.bones.getValue("Body").at)
+            assertTrue("Tail hidden behind torso at $i",tip.x<body.x-.8f)
+        }
+    }
 }
