@@ -1,0 +1,60 @@
+import base64
+import json
+import struct
+from pathlib import Path
+
+ROOT = Path("app/src/main/assets/models")
+for kind in ("guardian", "witch", "dragon"):
+    data = base64.b64decode((ROOT / f"{kind}_prototype.glb.b64").read_text())
+    magic, version, length, size, tag = struct.unpack_from("<5I", data)
+    assert (magic, version, length, tag) == (0x46546C67, 2, len(data), 0x4E4F534A), kind
+    model = json.loads(data[20:20 + size])
+    nodes = model["nodes"]
+    parents = {}
+    for i, node in enumerate(nodes):
+        for c in node.get("children", []):
+            assert c not in parents, (kind, c, "multiple parents")
+            parents[c] = i
+    names = {n["name"]: i for i, n in enumerate(nodes)}
+    assert len(names) == len(nodes), (kind, "duplicate names")
+    seen = set()
+    def visit(i):
+        assert i not in seen, (kind, "cycle")
+        seen.add(i)
+        for c in nodes[i].get("children", []):
+            visit(c)
+    for root in model["scenes"][model["scene"]]["nodes"]:
+        visit(root)
+    assert len(seen) == len(nodes), (kind, "orphan nodes")
+    expected = {}
+    def chain(*parts):
+        expected.update(zip(parts[1:], parts))
+    if kind != "dragon":
+        chain("Torso", "Head")
+        for side in "LR":
+            chain("Torso", side + "UpperArm", side + "Forearm", side + "Hand")
+            if kind == "guardian":
+                chain(side + "Thigh", side + "Shin", side + "Foot")
+        if kind == "witch":
+            chain("Torso", "SkirtUpper", "SkirtLower")
+            chain("Torso", "Cape")
+        grip = "HammerGrip" if kind == "guardian" else "StaffGrip"
+        shaft = "HammerShaft" if kind == "guardian" else "Staff shaft"
+        assert parents[names[grip]] == names["RDJ_LHand"]
+        assert parents[names[shaft]] == names[grip]
+        assert abs(nodes[names[shaft]]["translation"][0]) < .001
+        assert abs(nodes[names[shaft]]["translation"][2]) < .001
+    else:
+        chain("Body", "NeckBase", "NeckTop", "Head", "Jaw")
+        chain("Body", "Tail1", "Tail2", "Tail3", "Tail4")
+        for side in "LR":
+            chain("Body", side + "Wing", side + "WingTip")
+            for joint in (side+"Wing", side+"WingTip"):
+                membrane = nodes[names[joint+"VisibleMembrane"]]
+                assert abs(membrane["rotation"][1]) > .6
+        for leg in ("FL", "FR", "HL", "HR"):
+            chain("Body", leg+"Upper", leg+"Lower", leg+"Paw")
+    for child, parent in expected.items():
+        assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
+    assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
+    print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")
