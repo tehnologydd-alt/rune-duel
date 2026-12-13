@@ -25,7 +25,8 @@ internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=
     fun matrix():FloatArray{
         val y=down.unit()*-1f
         val forward=V3(0f,0f,1f).yaw(heading)
-        val x=y.cross(forward).unit()
+        val side=y.cross(forward)
+        val x=if(side.length()<.001f)y.cross(V3(1f,0f,0f)).unit() else side.unit()
         val z=x.cross(y).unit()
         return floatArrayOf(x.x,x.y,x.z,0f,y.x,y.y,y.z,0f,z.x,z.y,z.z,0f,at.x,at.y,at.z,1f)
     }
@@ -40,7 +41,11 @@ internal object GuardianGait {
     private const val THIGH=.49f
     private const val SHIN=.49f
     private fun path(t:Float)=V3(.54f*sin(t*.68f),0f,.30f*sin(t*.83f+.4f))
-    private fun heading(t:Float)=25f*sin(t*.68f+1.1f)
+    private fun heading(t:Float):Float{
+        val v=SpatialMotion.velocity(t,::path)
+        // Strafe toward the travel direction, but keep facing the mage.
+        return (v.x*52f+v.z*12f).coerceIn(-30f,30f)
+    }
     private fun smooth(x:Float):Float{val p=x.coerceIn(0f,1f);return p*p*(3f-2f*p)}
     private fun anchor(t:Float,side:Float):V3=path(t)+V3(side*.24f,.12f,.015f).yaw(heading(t))
     internal fun ankle(time:Float,side:Float):V3{
@@ -52,7 +57,12 @@ internal object GuardianGait {
         if(f<=STANCE)return current
         val next=anchor(start+STEP*(1f+STANCE*.5f),side)
         val swing=(f-STANCE)/(1f-STANCE)
-        return current+(next-current)*smooth(swing)+V3(0f,.12f*sin(swing*PI.toFloat()),0f)
+        return SpatialMotion.swing(current,next,swing,.13f)
+    }
+    internal fun swingPhase(time:Float,side:Float):Float{
+        val offset=if(side<0f)0f else STEP*.5f
+        val start=floor((time+offset)/STEP)*STEP-offset
+        return ((time-start)/STEP-STANCE).div(1f-STANCE).coerceIn(0f,1f)
     }
     private fun footHeading(time:Float,side:Float):Float{
         val offset=if(side<0f)0f else STEP*.5f
@@ -61,7 +71,7 @@ internal object GuardianGait {
         val first=heading(start+STEP*STANCE*.5f)
         if(f<=STANCE)return first
         val next=heading(start+STEP*(1f+STANCE*.5f))
-        return first+(next-first)*smooth((f-STANCE)/(1f-STANCE))
+        return first+(next-first)*SpatialMotion.ease((f-STANCE)/(1f-STANCE))
     }
     /** Two-bone IK: solve in the actual hip/ankle plane, knee bends toward forward. */
     internal fun knee(hip:V3,ankle:V3):V3{
@@ -74,35 +84,44 @@ internal object GuardianGait {
         val bend=(forward-direction*direction.dot(forward)).unit()
         return hip+direction*along+bend*height
     }
-    fun sample(t:Float,attack:Float,guard:Float,hit:Float,dead:Boolean):GuardianPose3{
+    fun sample(t:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,windup:Float=0f):GuardianPose3{
         val time=if(dead)0f else t
         val root=path(time)
         val yaw=heading(time)
         val bones=linkedMapOf<String,Bone3>()
         val a=attack.coerceIn(0f,1f);val g=guard.coerceIn(0f,1f);val r=hit.coerceIn(0f,1f)
-        val hipY=.99f+.014f*cos(time*2f*PI.toFloat()/STEP)-g*.025f-r*.035f
-        val torso=V3(0f,hipY+.10f,0f)
-        bones["Torso"]=Bone3(torso,V3(.04f*sin(time*1.35f),-1f,.10f*r-.055f*a),-yaw*.18f)
-        bones["Head"]=Bone3(V3(0f,hipY+.86f,-r*.055f),V3(0f,-1f,.09f*r),-yaw*.45f)
+        val wind=windup.coerceIn(0f,1f)
+        val feet=listOf(-1f,1f).associateWith{(ankle(time,it)-root).yaw(-yaw)}
+        val supportShift=(swingPhase(time,-1f)-swingPhase(time,1f)).let{sin(it*PI.toFloat())*.035f}
+        val ceiling=feet.minOf{(side,foot)->SpatialMotion.hipCeiling(foot,side*.24f+supportShift,0f,THIGH+SHIN-.025f)}
+        val hipY=min(.965f+.012f*cos(time*2f*PI.toFloat()/STEP)-g*.055f-r*.06f,ceiling)
+        val torso=V3(supportShift,hipY+.10f,0f)
+        val v=SpatialMotion.velocity(time,::path).yaw(-yaw)
+        val body=Bone3(torso,V3(-v.x*.16f,-1f,-v.z*.12f+.13f*r-.08f*a),-yaw*.16f-wind*14f+a*9f)
+        bones["Torso"]=body
+        bones["Head"]=Bone3(body.local(V3(0f,.76f,0f)),V3(0f,-1f,.09f*r),-yaw*.55f)
         var cast=V3(-.5f,1f,.2f);var ward=V3(.5f,1f,.3f)
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
-            val hip=V3(side*.24f,hipY,0f)
-            val foot=(ankle(time,side)-root).yaw(-yaw)
+            val hip=V3(side*.24f+supportShift,hipY,0f)
+            val foot=feet.getValue(side)
             val k=knee(hip,foot)
             bones[id+"Thigh"]=Bone3(hip,k-hip)
             bones[id+"Shin"]=Bone3(k,foot-k)
-            bones[id+"Foot"]=Bone3(foot,heading=footHeading(time,side)-yaw)
-            val shoulder=V3(side*.50f,hipY+.65f,0f)
-            val swing=sin(time*2f*PI.toFloat()/STEP)*side*.16f
-            val upper=V3(side*.18f,-1f,swing+if(side<0f)a*.85f else g*.85f).unit()
+            val footYaw=footHeading(time,side)-yaw
+            bones[id+"Foot"]=Bone3(foot,SpatialMotion.footPitch(swingPhase(time,side)).yaw(footYaw),footYaw)
+            val shoulder=body.local(V3(side*.50f,.55f,0f))
+            val swing=sin(time*2f*PI.toFloat()/STEP)*side*.12f*(1f-max(a,g))
+            val upper=if(side<0f)V3(-.18f-wind*.58f,-1f+wind*1.35f+a*.55f,swing-wind*.60f+a*1.20f).unit()
+                else V3(.18f+g*.25f,-1f+g*.65f,swing+g*.85f).unit()
             val elbow=shoulder+upper*.39f
-            val lower=V3(side*.10f,-1f,swing+if(side<0f)a*2.2f else g*2.6f).unit()
+            val lower=if(side<0f)V3(-.10f-wind*.3f,-1f+wind*1.7f+a*.9f,swing-wind*.25f+a*2.2f).unit()
+                else V3(-g*.45f,-1f+g*1.20f,swing+g*1.9f).unit()
             bones[id+"UpperArm"]=Bone3(shoulder,upper)
             bones[id+"Forearm"]=Bone3(elbow,lower)
             val forearm=bones.getValue(id+"Forearm")
             if(side<0f)cast=forearm.local(V3(0f,.055f,.275f)) else ward=forearm.local(V3(0f,-.15f,.37f))
         }
-        return GuardianPose3(root,yaw,bones,cast,torso+V3(0f,.34f,.30f),ward)
+        return GuardianPose3(root,yaw,bones,cast,body.local(V3(0f,.34f,.30f)),ward)
     }
 }
