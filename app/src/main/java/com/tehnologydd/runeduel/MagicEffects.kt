@@ -12,6 +12,13 @@ internal object SpellVisuals {
     const val RELEASE=.26f
     const val CONTACT=.59f
     fun progress(p:Float)=((p-RELEASE)/(CONTACT-RELEASE)).coerceIn(0f,1f)
+    // Shared by the 2D aura and real 3D light. No change to impact timing.
+    fun sourceGlow(p:Float):Float{
+        if(p<=0f||p>=CONTACT)return 0f
+        val q=if(p<RELEASE)p/RELEASE else 1f-(p-RELEASE)/(CONTACT-RELEASE)
+        val t=q.coerceIn(0f,1f)
+        return t*t*(3f-2f*t)
+    }
     fun choose(e:BattleEffect,enemy:EnemyKind):SpellVisual {
         val label=e.label.lowercase()
         if(e.fromEnemy)return when(enemy){
@@ -58,6 +65,33 @@ private fun smoothVfx(x:Float):Float{val t=x.coerceIn(0f,1f);return t*t*(3f-2f*t
 private fun DrawScope.glow(p:Offset,r:Float,c:Color,a:Float){
     if(r<=.01f||a<=.001f)return
     drawCircle(Brush.radialGradient(listOf(c.copy(alpha=a.coerceIn(0f,1f)),c.copy(alpha=(a*.27f).coerceIn(0f,1f)),Color.Transparent),p,r),r,p)
+}
+/** Compact additive halo on the real 3D cast socket, not a second projectile. */
+internal fun DrawScope.drawSocketMagic(at:Offset,kind:EnemyKind,charge:Float,time:Float,rigHeight:Float){
+    val idle=if(kind==EnemyKind.DRAGON)0f else .15f
+    val power=(idle+charge*.85f).coerceIn(0f,1f)
+    if(power<=.001f)return
+    val tint=when(kind){
+        EnemyKind.DRAGON->Color(0xFFFF7929)
+        EnemyKind.GUARDIAN->Color(0xFF58FFD3)
+        EnemyKind.WITCH->Color(0xFF82DAFF)
+    }
+    val radius=(rigHeight*(.065f+charge*.065f)).coerceIn(2f,size.width*.055f)
+    val brush=Brush.radialGradient(0f to tint.copy(alpha=.64f*power),
+        .25f to tint.copy(alpha=.32f*power),1f to Color.Transparent,center=at,radius=radius)
+    drawCircle(brush,radius,at,blendMode=BlendMode.Plus)
+    if(charge<.05f)return
+    // Bounded, deterministic sparks remain anchored during movement and rotation.
+    repeat(12){i->
+        val age=(time*(.55f+rand(i)*.25f)+i*.618f)%1f
+        val a=i*2.399f+time*.7f
+        val direction=radial(a)
+        val position=at+direction*(radius*(.35f+age*1.2f))+Offset(0f,-age*radius*.60f)
+        val fade=sin(age*PI.toFloat()).coerceAtLeast(0f)*charge
+        val tail=position-direction*(radius*.20f)
+        drawLine(tint.copy(alpha=.6f*fade),tail,position,(radius*.045f).coerceAtLeast(.8f),cap=StrokeCap.Round,blendMode=BlendMode.Plus)
+        drawCircle(Color.White.copy(alpha=.75f*fade),(radius*.055f).coerceAtLeast(.6f),position,blendMode=BlendMode.Plus)
+    }
 }
 private fun DrawScope.crystal(p:Offset,dir:Offset,r:Float,pal:VfxPalette,a:Float){
     val n=Offset(-dir.y,dir.x)

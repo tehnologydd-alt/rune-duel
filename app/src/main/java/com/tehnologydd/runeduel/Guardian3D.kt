@@ -17,7 +17,7 @@ import com.tehnologydd.runeduel.domain.EnemyKind
 import java.nio.ByteBuffer
 import kotlin.math.*
 
-internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT){
+internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT,val magicCharge:Float=0f,val alive:Boolean=true){
     fun project(v:V3):Offset{
         val point=origin+pose.world(v)
         val z=(-point.z).coerceAtLeast(.05f)
@@ -32,7 +32,7 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
     fun rootMatrix():FloatArray=Bone3(origin+pose.travel,heading=pose.yaw).matrix()
     companion object {
         const val FOV=40.0
-        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,kind:EnemyKind=EnemyKind.GUARDIAN,windup:Float=0f):GuardianFrame3{
+        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,kind:EnemyKind=EnemyKind.GUARDIAN,windup:Float=0f,magicCharge:Float=0f):GuardianFrame3{
             val focal=h*.5f/tan((FOV*.5*PI/180).toFloat())
             val feet=ArenaPerspective.enemyFeet(w,h,kind)
             val desired=ArenaPerspective.enemyHeight(w,h,kind).coerceAtLeast(1f)
@@ -43,7 +43,7 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
             }else focal*modelHeight/desired
             val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
             val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead,windup)}
-            return GuardianFrame3(pose,origin,focal,w,h,modelHeight)
+            return GuardianFrame3(pose,origin,focal,w,h,modelHeight,if(dead)0f else magicCharge.coerceIn(0f,1f),!dead)
         }
     }
 }
@@ -71,6 +71,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var light=0
     private var fill=0
     private var rim=0
+    private var magicLight=0
     private var lightOrigin:V3?=null
     private var lightHeight=0f
     private var material:UbershaderProvider?=null
@@ -129,8 +130,14 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
                 .color(r,g,b).castShadows(false).build(e,entity)
             s.addEntity(entity);return entity
         }
-        fill=point(.60f,.76f,1f)
+        fill=point(.78f,.85f,1f)
         rim=point(.53f,.77f,1f)
+        // A single local emitter follows the existing animated cast socket.
+        magicLight=when(kind){
+            EnemyKind.DRAGON->point(1f,.30f,.075f)
+            EnemyKind.GUARDIAN->point(.23f,1f,.74f)
+            EnemyKind.WITCH->point(.32f,.67f,1f)
+        }
         val provider=UbershaderProvider(e);material=provider
         val al=AssetLoader(e,provider,EntityManager.get());loader=al
         val rl=ResourceLoader(e,true);resources=rl
@@ -184,9 +191,21 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             lm.setIntensity(instance,lumens*h*h)
         }
         // Camera faces -Z: fill is in front, rim behind the character.
-        place(fill,-.85f,.72f,.75f,125000f)
+        place(fill,-.40f,.66f,.80f,185000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
+    }
+    private fun updateMagicLight(e:Engine,state:GuardianFrame3){
+        val lm=e.lightManager
+        val instance=lm.getInstance(magicLight)
+        if(instance==0)return
+        val h=state.modelHeight.coerceAtLeast(.1f)
+        val at=state.origin+state.pose.world(state.pose.cast)
+        // Small offset toward the mage avoids a light completely inside the mesh.
+        lm.setPosition(instance,at.x,at.y,at.z+.09f*h)
+        lm.setFalloff(instance,.9f*h)
+        val idle=if(state.alive&&kind!=EnemyKind.DRAGON)150f else 0f
+        lm.setIntensity(instance,(idle+state.magicCharge*4200f)*h*h)
     }
     override fun doFrame(frameTimeNanos:Long){
         if(!running)return
@@ -199,6 +218,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             if(e!=null&&swap!=null&&r!=null&&v!=null&&model!=null&&helper?.isReadyToRender==true&&width>0&&height>0){
                 val state=frame(width.toFloat(),height.toFloat())
                 updateArenaLights(e,state)
+                updateMagicLight(e,state)
                 val tm=e.transformManager
                 val transforms=SpatialHierarchy.transforms(kind,state.pose)
                 tm.openLocalTransformTransaction()
@@ -250,8 +270,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         runCatching{renderView?.let{e.destroyView(it)}};renderView=null
         runCatching{renderer?.let{e.destroyRenderer(it)}};renderer=null
         runCatching{scene?.let{e.destroyScene(it)}};scene=null
-        for(entity in listOf(light,fill,rim)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
-        light=0;fill=0;rim=0;lightOrigin=null;lightHeight=0f
+        for(entity in listOf(light,fill,rim,magicLight)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
+        light=0;fill=0;rim=0;magicLight=0;lightOrigin=null;lightHeight=0f
         if(cameraEntity!=0)runCatching{e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity)}
         cameraEntity=0;camera=null;joints.clear()
         runCatching{e.destroy()};engine=null

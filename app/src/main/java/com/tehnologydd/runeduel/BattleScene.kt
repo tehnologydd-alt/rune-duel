@@ -135,7 +135,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         val hit=incoming?.let{it.toEnemy&&it.shieldBefore!=null&&it.kind!=EffectKind.CONTROL&&it.amount>it.absorbed}==true
         val dead=battle.enemy.hp==0&&(current==null||lastBeat&&p>.9f)
         val pose=SpatialMotion.action(p,attack,guard,hit,SpellVisuals.CONTACT)
-        return GuardianFrame3.create(w,h,clock.floatValue,pose.attack,pose.guard,pose.hit,dead,battle.enemyKind,pose.windup)
+        val charge=if(attack&&!dead)SpellVisuals.sourceGlow(p) else 0f
+        return GuardianFrame3.create(w,h,clock.floatValue,pose.attack,pose.guard,pose.hit,dead,battle.enemyKind,pose.windup,charge)
     }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
@@ -228,6 +229,9 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
             }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
+            if(spatial!=null&&spatial.alive){
+                drawSocketMagic(spatial.anchors.cast,battle.enemyKind,spatial.magicCharge,time,rigHeight)
+            }
             val enemyFront=enemyFrontWard(ep,rigHeight,anchors?.ward?:ep-Offset(0f,rigHeight*.48f),w)
             val enemyWard=if(isDragonEnemy)dome.surface(.52f,(PI*.5).toFloat()) else enemyFront.contact
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,true,enemyRipple)
