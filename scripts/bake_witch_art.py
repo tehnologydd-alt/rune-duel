@@ -63,7 +63,8 @@ def sculpt_witch(encoded):
     for name in ("Hood crest","Hood silver crest","Hood rune"):
         scale(name,.72,.76,.70)
     # Reduce the head inside the hood, not the hood itself.
-    head_factor=.90
+    # 0.72 / 0.90 = 0.80: visible head is 20% smaller than v0.10.13.
+    head_factor=.72
     neck_pivot=-.08
     hood_parts={name for name in names if name=="Open hood" or name.startswith("Hood ")}
     hood_before=copy.deepcopy({name:names[name] for name in hood_parts})

@@ -161,10 +161,10 @@ for kind in ("guardian", "witch", "dragon"):
                     assert mesh["name"].endswith("sculpted hem")
                 assert nodes[names["Face"]]["scale"][0]<.28
                 if "witchHeadScale" in model["asset"]["extras"]:
-                    assert model["asset"]["extras"]["witchHeadScale"]==.90
+                    assert model["asset"]["extras"]["witchHeadScale"]==.72
                     face=nodes[names["Face"]]
                     hood=nodes[names["Open hood"]]
-                    assert all(abs(a-b)<1e-6 for a,b in zip(face["scale"],[.32*.88*.94*.90,.43*.91*1.01*.90,.28*.91*.91*.90]))
+                    assert all(abs(a-b)<1e-6 for a,b in zip(face["scale"],[.32*.88*.94*.72,.43*.91*1.01*.72,.28*.91*.91*.72]))
                     if model["asset"]["extras"].get("witchHoodPreserved"):
                         assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12,.91*1.04,.91*1.06]))
                     else:
