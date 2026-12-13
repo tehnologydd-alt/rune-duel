@@ -52,4 +52,28 @@ class GuardianGaitTest {
             assertEquals(WeaponGrip3.hammer(wrist),p.cast)
         }
     }
+    @Test fun entireHammerShaftClearsTorsoAcrossWalkAttackGuardAndHit(){
+        // Conservative envelope of chest, waist, belt and front decoration
+        // in torso coordinates. Shaft radius is < .075 model units.
+        val low=V3(-.46f,-.17f,-.32f)
+        val high=V3(.46f,.72f,.40f)
+        fun clearance(p:V3)=V3(
+            maxOf(low.x-p.x,p.x-high.x,0f),
+            maxOf(low.y-p.y,p.y-high.y,0f),
+            maxOf(low.z-p.z,p.z-high.z,0f)).length()
+        val levels=listOf(0f,.25f,.5f,.75f,1f)
+        for(i in 0..100)for(a in levels)for(w in levels)for(g in listOf(0f,1f))for(r in listOf(0f,1f)){
+            val p=GuardianGait.sample(i*.19f,a,g,r,false,w)
+            val body=p.bones.getValue("Torso")
+            val hand=p.bones.getValue("LHand")
+            val m=body.matrix()
+            for(k in 0..20){
+                val d=WeaponGrip3.hammerShaft(hand,-.52f+1.10f*k/20f)-body.at
+                val local=V3(d.dot(V3(m[0],m[1],m[2])),d.dot(V3(m[4],m[5],m[6])),d.dot(V3(m[8],m[9],m[10])))
+                // Sample spacing .055: a .105 clearance covers radius and
+                // half the sampling interval even between sample points.
+                assertTrue("Shaft clearance: frame=$i attack=$a windup=$w guard=$g hit=$r segment=$k",clearance(local)>.105f)
+            }
+        }
+    }
 }
