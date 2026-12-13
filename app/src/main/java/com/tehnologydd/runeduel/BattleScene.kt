@@ -80,7 +80,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }
         } finally { beat=null;lastBeat=false;report(false) }
     }
-    val enableGuardian3D=LocalGuardian3D.current&&battle.enemyKind in setOf(EnemyKind.GUARDIAN,EnemyKind.WITCH)
+    val enableGuardian3D=LocalGuardian3D.current
     var guardianReady by remember(enableGuardian3D,battle.enemyKind){mutableStateOf(false)}
     fun guardianFrame(w:Float,h:Float):GuardianFrame3{
         val p=phase.value
@@ -160,7 +160,9 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val rigHeight=spatial?.rigHeight?:ArenaPerspective.enemyHeight(w,h,battle.enemyKind)*movement.depth
             val originalDragonBounds=ArenaPerspective.dragonBounds(w,h)
             val dragonBounds=Size(originalDragonBounds.width*movement.depth,originalDragonBounds.height*movement.depth)
-            val dome=enemyDome(ep,rigHeight,w,h,isDragonEnemy)
+            val dome=enemyDome(ep,rigHeight,w,h,isDragonEnemy).let{d->
+                if(isDragonEnemy&&spatial!=null)d.copy(radius=max(d.radius,min(w*.47f,spatial.focal*DragonGait.WIDTH*.55f/(-spatial.origin.z)))) else d
+            }
             val enemyBarrier=if(enemyBlocking){if(isDragonEnemy)barrierEnvelope(p) else frontalOpacity(p)} else 0f
             val enemyTint=when(battle.enemyKind){
                 EnemyKind.DRAGON->Color(0xFFFFA553)
@@ -192,7 +194,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val fallbackHand=if(firstPerson)handTop+Offset(handW*.62f,handH*.33f) else Offset(w*.35f,h*.73f)
             // Match the approved crest to the dragon's neck using its fitted sprite height.
             // The wall stays fixed in arena space; hands and staff remain in front of it.
-            val neckY=if(isDragonEnemy&&dragonArt!=null){
+            val neckY=if(isDragonEnemy&&spatial!=null){spatial.project(spatial.pose.bones.getValue("NeckTop").at).y}else if(isDragonEnemy&&dragonArt!=null){
                 val fittedHeight=dragonArt.height*min(dragonBounds.width/dragonArt.width,dragonBounds.height/dragonArt.height)
                 ep.y-fittedHeight*.60f
             }else h*.40f
