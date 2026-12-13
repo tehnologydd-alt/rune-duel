@@ -62,16 +62,18 @@ def sculpt_witch(encoded):
     scale("Open hood",1.12,1.04,1.06)
     for name in ("Hood crest","Hood silver crest","Hood rune"):
         scale(name,.72,.76,.70)
-    # Head-only correction: preserve the neck contact and all animated joints.
-    # Scale the visible head, hood, hair and head ornaments together.
+    # Reduce the head inside the hood, not the hood itself.
     head_factor=.90
     neck_pivot=-.08
+    hood_parts={name for name in names if name=="Open hood" or name.startswith("Hood ")}
+    hood_before=copy.deepcopy({name:names[name] for name in hood_parts})
     for i in names["RDJ_Head"]["children"]:
         node=nodes[i]
-        if "mesh" not in node or node["name"] in FACE_PROXY:continue
+        if "mesh" not in node or node["name"] in FACE_PROXY or node["name"] in hood_parts:continue
         scale(node["name"],head_factor,head_factor,head_factor)
         x,y,z=node.get("translation",[0,0,0])
         node["translation"]=[x*head_factor,neck_pivot+(y-neck_pivot)*head_factor,z*head_factor]
+    assert all(names[name]==before for name,before in hood_before.items())
     for name in ("Fitted bodice","Collar","Belt","Neck scarf joint"):
         scale(name,.92,1,.94)
     for name in ("Pleated upper robe","Flowing lower robe","Hem"):
@@ -89,6 +91,81 @@ def sculpt_witch(encoded):
             scale(name,.52,.62,.60)
     for name in ("Bodice silver setting","Belt silver setting"):
         scale(name,.72,.78,.72)
+
+    # Replace the rounded proxy meshes with closed, tapered cross-sections.
+    # Dimensions are in joint-local units; node centers, rotations, grip
+    # and animated joint transforms are unchanged. Ends overlap at the joints.
+    def straight_mesh(name,rings,segments=16):
+        node=names[name]
+        old=m["meshes"][node["mesh"]]["primitives"][0]
+        pos=[];nor=[];uv=[]
+        ymin,ymax=rings[0][0],rings[-1][0]
+        def unit(p):
+            l=math.sqrt(sum(x*x for x in p))
+            return tuple(x/l for x in p)
+        def vertex(i,j):
+            y,rx,rz=rings[i]
+            theta=2*math.pi*j/segments
+            c,s=math.cos(theta),math.sin(theta)
+            before=rings[max(0,i-1)];after=rings[min(len(rings)-1,i+1)]
+            dx=(after[1]-before[1])/(after[0]-before[0])
+            dz=(after[2]-before[2])/(after[0]-before[0])
+            n=unit((c/rx,-dx*c*c/rx-dz*s*s/rz,s/rz))
+            return ((rx*c,y,rz*s),n,(j/segments,(ymax-y)/(ymax-ymin)))
+        def emit(v):
+            p,n,t=v;pos.extend(p);nor.extend(n);uv.extend(t)
+        def tri(a,b,c):
+            for v in (a,b,c):emit(v)
+        for i in range(len(rings)-1):
+            for j in range(segments):
+                a,b,c,d=vertex(i,j),vertex(i+1,j),vertex(i+1,j+1),vertex(i,j+1)
+                tri(a,b,c);tri(a,c,d)
+        for i,sign in ((0,-1),(len(rings)-1,1)):
+            y,rx,rz=rings[i]
+            center=((0,y,0),(0,sign,0),(.5,.5))
+            def cap(j):
+                p,_,_=vertex(i,j)
+                return (p,(0,sign,0),(.5+p[0]/(2*rx),.5+p[2]/(2*rz)))
+            for j in range(segments):
+                if sign<0:tri(center,cap(j),cap(j+1))
+                else:tri(center,cap(j+1),cap(j))
+        def attr(values,dim,position=False):
+            binary.extend(b"\0"*((-len(binary))%4))
+            payload=struct.pack("<"+"f"*len(values),*values)
+            vi=len(m["bufferViews"])
+            m["bufferViews"].append({"buffer":0,"byteOffset":len(binary),"byteLength":len(payload),"target":34962})
+            binary.extend(payload)
+            a={"bufferView":vi,"componentType":5126,"count":len(values)//dim,"type":"VEC3" if dim==3 else "VEC2"}
+            if position:
+                a["min"]=[min(values[i::dim]) for i in range(dim)]
+                a["max"]=[max(values[i::dim]) for i in range(dim)]
+            m["accessors"].append(a)
+            return len(m["accessors"])-1
+        attrs={"POSITION":attr(pos,3,True),"NORMAL":attr(nor,3),"TEXCOORD_0":attr(uv,2)}
+        node["mesh"]=len(m["meshes"])
+        node["scale"]=[1,1,1]
+        m["meshes"].append({"name":name+" straight tapered profile","primitives":[{"attributes":attrs,"material":old["material"]}]})
+    for side in "LR":
+        straight_mesh(side+"Sleeve",[
+            (-.205,.067,.066),(-.17,.070,.069),(-.055,.080,.075),(.12,.088,.084),(.185,.078,.076)])
+        straight_mesh(side+"Elbow",[
+            (-.082,.064,.064),(-.045,.067,.066),(.040,.068,.067),(.078,.068,.067)])
+        straight_mesh(side+"Forearm sleeve",[
+            (-.184,.052,.045),(-.145,.053,.047),(-.025,.061,.057),(.11,.066,.063),(.182,.064,.064)])
+        straight_mesh(side+"Cuff",[
+            (-.068,.056,.049),(-.050,.061,.053),(.038,.062,.054),(.068,.059,.052)])
+        # Flatten palms front-to-back. Broad knuckles taper to the wrist;
+        # the existing left gripping fingers remain untouched.
+        if side=="L":
+            rings=[(-.10,.056,.032),(-.075,.074,.038),(-.020,.076,.037),(.055,.058,.033),(.098,.051,.031)]
+        else:
+            rings=[(-.102,.049,.023),(-.075,.064,.027),(-.025,.066,.029),(.050,.054,.026),(.086,.046,.025)]
+        straight_mesh(side+"Palm",rings)
+    # Free-hand fingers and thumb get short, flattened tapered segments too.
+    # Keep every existing finger center/rotation and preserve staff grip.
+    for name in ("RFinger0","RFinger1","RFinger2","RFinger3","RThumb"):
+        x,y,z=names[name]["scale"]
+        straight_mesh(name,[(-y*.5,x*.32,z*.26),(-y*.34,x*.46,z*.34),(y*.27,x*.46,z*.36),(y*.5,x*.40,z*.31)],12)
 
     # Sculpt torn, layered hems in the existing dense skirt mesh. A common
     # displacement field on the lower robe and its trim prevents open seams.
@@ -177,6 +254,8 @@ def sculpt_witch(encoded):
                 primitive["material"]=jewel
     m["asset"].setdefault("extras",{})["witchSculptPass"]=2
     m["asset"]["extras"]["witchHeadScale"]=head_factor
+    m["asset"]["extras"]["witchStraightArms"]=1
+    m["asset"]["extras"]["witchHoodPreserved"]=True
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary

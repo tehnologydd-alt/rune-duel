@@ -165,7 +165,23 @@ for kind in ("guardian", "witch", "dragon"):
                     face=nodes[names["Face"]]
                     hood=nodes[names["Open hood"]]
                     assert all(abs(a-b)<1e-6 for a,b in zip(face["scale"],[.32*.88*.94*.90,.43*.91*1.01*.90,.28*.91*.91*.90]))
-                    assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12*.90,.91*1.04*.90,.91*1.06*.90]))
+                    if model["asset"]["extras"].get("witchHoodPreserved"):
+                        assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12,.91*1.04,.91*1.06]))
+                    else:
+                        assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12*.90,.91*1.04*.90,.91*1.06*.90]))
+                if model["asset"]["extras"].get("witchStraightArms"):
+                    for side in "LR":
+                        for part in ("Sleeve","Elbow","Forearm sleeve","Cuff","Palm"):
+                            node=nodes[names[side+part]]
+                            mesh=model["meshes"][node["mesh"]]
+                            assert mesh["name"].endswith("straight tapered profile")
+                            assert node["scale"]==[1,1,1]
+                        palm=nodes[names[side+"Palm"]]
+                        p=model["meshes"][palm["mesh"]]["primitives"][0]
+                        a=model["accessors"][p["attributes"]["POSITION"]]
+                        assert a["max"][2]-a["min"][2] < .65*(a["max"][1]-a["min"][1])
+                    for name in ("RFinger0","RFinger1","RFinger2","RFinger3","RThumb"):
+                        assert model["meshes"][nodes[names[name]]["mesh"]]["name"].endswith("straight tapered profile")
                 assert abs(nodes[names["Staff shaft"]]["scale"][0]-.86)<1e-6
             if witch_art["version"]==3:
                 face=nodes[names["Face"]]
