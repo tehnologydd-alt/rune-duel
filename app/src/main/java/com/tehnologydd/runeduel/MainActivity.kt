@@ -218,7 +218,7 @@ fun RuneDuelApp() {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Text("3D-противники · эксперимент",fontSize=13.sp,color=Gold)
-                            Text("Страж и ведьма — объёмные модели. Дракон пока 2D. Руки мага без изменений.",fontSize=11.sp,color=Muted)
+                            Text("Страж, ведьма и дракон — объёмные модели. Руки мага остаются 2D.",fontSize=11.sp,color=Muted)
                         }
                         Switch(checked=guardian3D,onCheckedChange={guardian3D=it;prefs.edit().putBoolean("guardian_3d",it).apply()})
                     }
