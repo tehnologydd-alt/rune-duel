@@ -33,10 +33,13 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
             val focal=h*.5f/tan((FOV*.5*PI/180).toFloat())
             val feet=ArenaPerspective.enemyFeet(w,h,kind)
             val desired=ArenaPerspective.enemyHeight(w,h,kind).coerceAtLeast(1f)
-            val modelHeight=if(kind==EnemyKind.WITCH)WitchFlight.HEIGHT else GuardianGait.HEIGHT
-            val distance=focal*modelHeight/desired
+            val modelHeight=when(kind){EnemyKind.WITCH->WitchFlight.HEIGHT;EnemyKind.DRAGON->DragonGait.HEIGHT;EnemyKind.GUARDIAN->GuardianGait.HEIGHT}
+            val distance=if(kind==EnemyKind.DRAGON){
+                val bounds=ArenaPerspective.dragonBounds(w,h)
+                max(focal*modelHeight/bounds.height.coerceAtLeast(1f),focal*DragonGait.WIDTH/bounds.width.coerceAtLeast(1f))+.45f
+            }else focal*modelHeight/desired
             val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
-            val pose=if(kind==EnemyKind.WITCH)WitchFlight.sample(time,attack,guard,hit,dead) else GuardianGait.sample(time,attack,guard,hit,dead)
+            val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead)}
             return GuardianFrame3(pose,origin,focal,w,h,modelHeight)
         }
     }
@@ -114,7 +117,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val provider=UbershaderProvider(e);material=provider
         val al=AssetLoader(e,provider,EntityManager.get());loader=al
         val rl=ResourceLoader(e,true);resources=rl
-        val modelPath=if(kind==EnemyKind.WITCH)"models/witch_prototype.glb.b64" else "models/guardian_prototype.glb.b64"
+        val modelPath="models/"+kind.name.lowercase()+"_prototype.glb.b64"
         val data=context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
         val buffer=ByteBuffer.allocateDirect(data.size).apply{put(data);flip()}
         val model=al.createAsset(buffer)?:error("Invalid guardian GLB")
@@ -122,7 +125,11 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         rl.loadResources(model);model.releaseSourceData()
         s.addEntities(model.entities)
         val tm=e.transformManager
-        val names=if(kind==EnemyKind.WITCH)WitchFlight.jointNames else listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")
+        val names=when(kind){
+            EnemyKind.DRAGON->DragonGait.jointNames
+            EnemyKind.WITCH->WitchFlight.jointNames
+            EnemyKind.GUARDIAN->listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")
+        }
         for(name in names){
             val entity=model.getFirstEntityByName(name)
             require(entity!=0){"Missing bone: $name"}
