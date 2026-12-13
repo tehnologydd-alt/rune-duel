@@ -25,6 +25,27 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Package reusable 3D rig templates
+        run: |
+          mkdir -p dist/rig-library/models dist/rig-library/source
+          cp app/build/rig-library/*.gltf dist/rig-library/
+          cp app/src/main/assets/models/*_prototype.glb.b64 dist/rig-library/models/
+          for f in GuardianGait WitchFlight DragonGait SpatialHierarchy SpatialMotion WeaponGrip3; do
+            cp "app/src/main/java/com/tehnologydd/runeduel/$f.kt" dist/rig-library/source/
+          done
+          cp rig-library/README.md scripts/check_3d_rigs.py dist/rig-library/
+          python3 - <<'PY'
+          import base64, pathlib
+          for p in pathlib.Path("dist/rig-library/models").glob("*.glb.b64"):
+              p.with_suffix("").write_bytes(base64.b64decode(p.read_text()))
+              p.unlink()
+          PY
+      - name: Upload reusable 3D rig library
+        uses: actions/upload-artifact@v4
+        with:
+          name: rune-duel-rig-library
+          path: dist/rig-library/
+          if-no-files-found: error
       - name: Upload developer-only APK for pull requests
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
