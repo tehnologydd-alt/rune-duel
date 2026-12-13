@@ -135,7 +135,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         // A single local emitter follows the existing animated cast socket.
         magicLight=when(kind){
             EnemyKind.DRAGON->point(1f,.30f,.075f)
-            EnemyKind.GUARDIAN->point(.23f,1f,.74f)
+            EnemyKind.GUARDIAN->point(.20f,.55f,1f)
             EnemyKind.WITCH->point(.32f,.67f,1f)
         }
         val provider=UbershaderProvider(e);material=provider
@@ -191,7 +191,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             lm.setIntensity(instance,lumens*h*h)
         }
         // Camera faces -Z: fill is in front, rim behind the character.
-        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,240000f)
+        if(kind==EnemyKind.GUARDIAN)place(fill,-.24f,.46f,.90f,310000f)
         else place(fill,-.40f,.66f,.80f,185000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h

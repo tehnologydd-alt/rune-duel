@@ -106,11 +106,23 @@ for kind in ("guardian", "witch", "dragon"):
             assert nodes[names["ShieldRune"]]["scale"][0] < .04
         artwork = model["asset"].get("extras", {}).get("guardianArtworkBake")
         if artwork:
-            assert kind=="guardian" and artwork["version"]==1 and artwork["mappedNodes"]>=50
+            assert kind=="guardian" and artwork["version"] in (1,2) and artwork["mappedNodes"]>=50
             assert artwork["sourceSha256"]=="2aa54c4c8c96486ee793b6c2e21b1ed9c63cbe64fab9f5da2f12c995b3802ecf"
             texture_count += 2
             mapped=[n for n in nodes if "mesh" in n and model["materials"][model["meshes"][n["mesh"]]["primitives"][0]["material"]]["name"].startswith("Original guardian")]
             assert len(mapped)==artwork["mappedNodes"]
+            if artwork["version"]==2:
+                assert {"hammer head","hammer shaft"} <= set(artwork["regions"])
+                # Validate the baked weapon UVs against the original atlas region.
+                binary_start=28+size
+                for name, u0,u1,v0,v1 in (("HammerShaft",.43,.57,.29,.80),("HammerHead",0,1,0,.255)):
+                    node=nodes[names[name]]
+                    primitive=model["meshes"][node["mesh"]]["primitives"][0]
+                    a=model["accessors"][primitive["attributes"]["TEXCOORD_0"]]
+                    view=model["bufferViews"][a["bufferView"]]
+                    offset=binary_start+view.get("byteOffset",0)+a.get("byteOffset",0)
+                    uv=[struct.unpack_from("<2f",data,offset+i*8) for i in range(a["count"])]
+                    assert all(u0-1e-5<=(u*1024-256-8.5)/239<=u1+1e-5 and v0-1e-5<=(v*1024-768-8.5)/239<=v1+1e-5 for u,v in uv),name
             for node in mapped:
                 p=model["meshes"][node["mesh"]]["primitives"][0]
                 mat=model["materials"][p["material"]]
