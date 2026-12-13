@@ -137,7 +137,7 @@ internal object GuardianGait {
             val wrist=forearm.local(V3(0f,-.33f,0f))
             val hand=Bone3(wrist,if(side<0f)V3(lower.x*.45f,-1f+wind*1.6f+a*.7f,lower.z*.65f+.15f).unit() else lower)
             bones[id+"Hand"]=hand
-            if(side<0f)cast=hand.local(V3(0f,.35f,.20f)) else ward=forearm.local(V3(0f,-.15f,.37f))
+            if(side<0f)cast=WeaponGrip3.hammer(hand) else ward=forearm.local(V3(0f,-.15f,.37f))
         }
         return GuardianPose3(root,yaw,bones,cast,body.local(V3(0f,.34f,.30f)),ward)
     }
