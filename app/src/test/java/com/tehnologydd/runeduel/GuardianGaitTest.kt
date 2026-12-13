@@ -76,4 +76,14 @@ class GuardianGaitTest {
             }
         }
     }
+    @Test fun hammerHeadIsAboveHandleDuringIdleAndWalk(){
+        for(i in 0..200)for(g in listOf(0f,1f))for(r in listOf(0f,1f)){
+            val p=GuardianGait.sample(i*.08f,0f,g,r,false,0f)
+            val hand=p.bones.getValue("LHand")
+            val head=WeaponGrip3.hammerShaft(hand,.56f)
+            val bottom=WeaponGrip3.hammerShaft(hand,-.52f)
+            assertTrue("Hammer upside down at $i",head.y-bottom.y>.5f)
+            assertTrue(head.y>hand.at.y)
+        }
+    }
 }
