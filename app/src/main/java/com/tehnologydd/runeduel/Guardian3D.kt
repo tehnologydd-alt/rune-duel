@@ -124,9 +124,9 @@ private class GuardianTexture(context:Context,private val frame:(Float,Float)->G
             require(entity!=0){"Missing bone: $name"}
             joints[name]=tm.getInstance(entity)
         }
-        helper=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply{
-            setOpaque(false);renderCallback=this@GuardianTexture;attachTo(this@GuardianTexture)
-        }
+        val ui=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
+        helper=ui
+        ui.setOpaque(false);ui.renderCallback=this;ui.attachTo(this)
     }
     override fun doFrame(frameTimeNanos:Long){
         if(!running)return
@@ -152,7 +152,7 @@ private class GuardianTexture(context:Context,private val frame:(Float,Float)->G
     override fun onNativeWindowChanged(surface:Surface){
         val e=engine?:return
         chain?.let{e.destroySwapChain(it)}
-        chain=e.createSwapChain(surface,helper?.swapChainFlags?:SwapChain.CONFIG_TRANSPARENT)
+        chain=e.createSwapChain(surface,helper?.swapChainFlags?:SwapChainFlags.CONFIG_TRANSPARENT)
     }
     override fun onDetachedFromSurface(){
         val e=engine?:return
