@@ -21,7 +21,7 @@ internal object RigCatalog {
     val witch=listOf("cloak_01","robe_01","torso_02","hood_01","head_idle","head_cast","head_angry","arm_01","arm_02","staff_ice","hand_magic")
     fun parts(kind:EnemyKind)=when(kind){EnemyKind.DRAGON->dragon;EnemyKind.GUARDIAN->guardian;EnemyKind.WITCH->witch}
 }
-internal data class RigPose(val breathe:Float,val sway:Float,val anticipation:Float,val release:Float,val recoil:Float,val fall:Float,val guard:Float=0f)
+internal data class RigPose(val breathe:Float,val sway:Float,val anticipation:Float,val release:Float,val recoil:Float,val fall:Float,val guard:Float=0f,val lean:Float=0f,val stride:Float=0f,val secondary:Float=0f)
 internal object RigMotion {
     fun pose(seconds:Float,phase:Float,attacking:Boolean,hit:Boolean,dead:Boolean,defending:Boolean=false):RigPose {
         val p=phase.coerceIn(0f,1f)
@@ -164,7 +164,7 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
     val b=pose.breathe;val a=pose.anticipation;val r=pose.release;val hitP=pose.recoil
     val body=150f
     val y=0f
-    val turn=pose.sway*.12f-a*.8f+r*1.3f-hitP*1.8f+pose.fall*24f
+    val turn=pose.sway*.12f-a*.8f+r*1.3f-hitP*1.8f+pose.fall*24f+pose.lean
     val root=feet-Offset(150*k,300*k)+Offset((r*2f-hitP*2f)*k,0f)
     val pivot=Offset(150f,280f)
     val breathScale=if(kind==EnemyKind.DRAGON)1f else 1f+b*.012f-a*.012f+r*.009f-pose.guard*.014f
@@ -220,14 +220,14 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
             EnemyKind.GUARDIAN->{
                 // Small coordinated knee flex; ankle counter-rotation keeps feet stable.
                 val crouch=3.8f*a+4.5f*g+2.5f*hitP
-                val legL=adjusted(RigPart("leg_front_left",body-30,197f+y*.3f,61f,108f,.50f,.08f,-crouch*.45f))
-                val legR=adjusted(RigPart("leg_front_right",body+30,197f+y*.3f,61f,108f,.50f,.08f,crouch*.45f))
-                articulate("guardian",legL,images,alpha,crouch,-crouch*.55f,calibration,painter,world=::world,worldAngle=turn)
-                articulate("guardian",legR,images,alpha,-crouch,crouch*.55f,calibration,painter,world=::world,worldAngle=turn)
+                val legL=adjusted(RigPart("leg_front_left",body-30,197f+y*.3f-2f*pose.stride.coerceAtLeast(0f),61f,108f,.50f,.08f,-crouch*.45f+pose.stride*5f))
+                val legR=adjusted(RigPart("leg_front_right",body+30,197f+y*.3f+2f*pose.stride.coerceAtMost(0f),61f,108f,.50f,.08f,crouch*.45f-pose.stride*5f))
+                articulate("guardian",legL,images,alpha,crouch+pose.stride*3f,-crouch*.55f-pose.stride*2f,calibration,painter,world=::world,worldAngle=turn)
+                articulate("guardian",legR,images,alpha,-crouch-pose.stride*3f,crouch*.55f+pose.stride*2f,calibration,painter,world=::world,worldAngle=turn)
                 p("torso_front",body,158f+y,145f,125f)
                 // One transform per arm and weapon. Grip is the center of the actual fist.
-                val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, b*.9f-a*12f+r*25f-hitP*4f))
-                val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, -b*.65f+g*31f))
+                val left=adjusted(RigPart("arm_01",body-48,120f+y,78f,130f,.66f,.16f, b*.9f-a*12f+r*25f-hitP*4f+pose.secondary*2.8f))
+                val right=adjusted(RigPart("arm_03",body+48,120f+y,78f,130f,.34f,.16f, -b*.65f+g*31f-pose.secondary*2.2f))
                 val fist=articulate("guardian",left,images,alpha,-a*18f+r*11f,a*4f-r*5f,calibration,painter,world=::world,worldAngle=turn)
                 val grip=legacySocket("guardian",left,fist,images,calibration,.65f,.90f)
                 val hammer=adjusted(RigPart("hammer",grip.x,grip.y,74f,158f,.50f,.70f,fist.angle-58f),fist.angle)
@@ -243,17 +243,17 @@ internal fun DrawScope.drawEnemyRig(kind:EnemyKind,images:Map<String,ImageBitmap
                 impact=Offset(body,158f+y)
             }
             EnemyKind.WITCH->{
-                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,b*.6f-r*1.5f)
+                p("cloak_01",body,176f+y,156f,142f,.5f,.12f,b*.6f-r*1.5f+pose.secondary*2.1f)
                 p("robe_01",body,176f+y,127f,132f,.5f,.12f,0f)
                 p("torso_02",body,140f+y,85f,104f)
-                val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,b*1.1f-a*10f+r*21f))
-                val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,-b*.8f+g*76f))
+                val left=adjusted(RigPart("arm_01",body-27,111f+y,63f,101f,.72f,.12f,b*1.1f-a*10f+r*21f+pose.secondary*3.5f))
+                val right=adjusted(RigPart("arm_02",body+27,111f+y,63f,101f,.28f,.12f,-b*.8f+g*76f-pose.secondary*5f))
                 val fist=articulate("witch",left,images,alpha,-a*15f+r*9f,a*5f-r*4f,calibration,painter,world=::world,worldAngle=turn)
                 val grip=legacySocket("witch",left,fist,images,calibration,.12f,.86f)
                 val staff=adjusted(RigPart("staff_ice",grip.x,grip.y,45f,224f,.50f,.61f,fist.angle-17f),fist.angle)
                 val staffTip=modularWeapon("witch",staff,images,alpha,calibration,painter,world=::world,worldAngle=turn)
                 gripFingers("witch",fist,images,alpha,calibration,painter,world=::world,worldAngle=turn)
-                val guardHand=articulate("witch",right,images,alpha,g*24f,-g*10f,calibration,painter,world=::world,worldAngle=turn)
+                val guardHand=articulate("witch",right,images,alpha,g*24f+pose.secondary*4f,-g*10f-pose.secondary*3f,calibration,painter,world=::world,worldAngle=turn)
                 val head=adjusted(RigPart("head_idle",body,96f+y,43f,51f,.5f,.82f))
                 val hood=adjusted(RigPart("hood_01",body,78f+y,89f,91f,.50f,.48f))
                 // Both hood layers follow head edits. Preserve the original calibrated hood.
