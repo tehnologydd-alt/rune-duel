@@ -40,4 +40,16 @@ class GuardianGaitTest {
         assertTrue((neutral.cast-attack.cast).length()>.10f)
         assertEquals(neutral.bones.getValue("LFoot"),attack.bones.getValue("LFoot"))
     }
+    @Test fun hammerHandHasForwardAndOutwardClearanceInIdle(){
+        for(i in 0..200){
+            val p=GuardianGait.sample(i*.08f,0f,0f,0f,false)
+            val wrist=p.bones.getValue("LHand")
+            val shoulder=p.bones.getValue("LUpperArm")
+            assertTrue(wrist.at.x<shoulder.at.x-.14f)
+            assertTrue(wrist.at.z>shoulder.at.z+.035f)
+            assertEquals(.39f,(p.bones.getValue("LForearm").at-shoulder.at).length(),.0001f)
+            assertEquals(.33f,(wrist.at-p.bones.getValue("LForearm").at).length(),.0001f)
+            assertEquals(WeaponGrip3.hammer(wrist),p.cast)
+        }
+    }
 }
