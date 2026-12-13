@@ -104,6 +104,19 @@ for kind in ("guardian", "witch", "dragon"):
                         assert model["images"][model["textures"][ref["index"]]["source"]]["name"] == expected
                     assert mat["emissiveFactor"] == ([.24,.48,.74] if guardian_ornate else [.32,.66,1])
             assert nodes[names["ShieldRune"]]["scale"][0] < .04
+        artwork = model["asset"].get("extras", {}).get("guardianArtworkBake")
+        if artwork:
+            assert kind=="guardian" and artwork["version"]==1 and artwork["mappedNodes"]>=50
+            assert artwork["sourceSha256"]=="2aa54c4c8c96486ee793b6c2e21b1ed9c63cbe64fab9f5da2f12c995b3802ecf"
+            texture_count += 2
+            mapped=[n for n in nodes if "mesh" in n and model["materials"][model["meshes"][n["mesh"]]["primitives"][0]["material"]]["name"].startswith("Original guardian")]
+            assert len(mapped)==artwork["mappedNodes"]
+            for node in mapped:
+                p=model["meshes"][node["mesh"]]["primitives"][0]
+                mat=model["materials"][p["material"]]
+                assert mat["alphaMode"]=="OPAQUE" and "normalTexture" not in mat
+                assert mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]==texture_count-2
+                assert mat["emissiveTexture"]["index"]==texture_count-1
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
@@ -115,7 +128,7 @@ for kind in ("guardian", "witch", "dragon"):
             png = binary[start:start + view["byteLength"]]
             assert png[:8] == b"\x89PNG\r\n\x1a\n"
             cavity = final_materials and image.get("name", "").endswith("micro cavity AO")
-            image_resolution, channels = (128, 1) if cavity else (resolution, 3)
+            image_resolution, channels = (1024,3) if artwork and image.get("name","").startswith("Guardian original artwork") else (128, 1) if cavity else (resolution, 3)
             offset, compressed = 8, bytearray()
             while offset < len(png):
                 n, tag = struct.unpack_from(">I4s", png, offset)

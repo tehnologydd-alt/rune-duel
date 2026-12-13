@@ -4,6 +4,7 @@ from pathlib import Path
 from sculpt_dragon import sculpt_dragon
 from sculpt_guardian import sculpt_guardian
 from detail_guardian import detail_guardian
+from bake_guardian_art import bake_guardian
 
 CONFIG = {
  "guardian":{"Slate":(0,1,.95,.78),"Granite":(0,1,.98,.8),"Dark Iron":(.8,.85,.68,.58),"Bronze":(.92,.86,.6,.5)},
@@ -122,6 +123,6 @@ def main():
         path=Path("models")/f"{kind}_prototype.glb.b64"
         result=refine((src/path).read_text(),kind)
         if kind=="dragon": result=sculpt_dragon(result)
-        if kind=="guardian": result=detail_guardian(sculpt_guardian(result),rgb,chunk)
+        if kind=="guardian": result=bake_guardian(detail_guardian(sculpt_guardian(result),rgb,chunk))
         (dst/path).write_text(result,encoding="ascii")
 if __name__=="__main__": main()
