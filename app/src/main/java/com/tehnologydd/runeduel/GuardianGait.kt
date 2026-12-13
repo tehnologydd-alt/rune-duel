@@ -49,6 +49,7 @@ internal data class GuardianPose3(val travel:V3,val yaw:Float,val bones:Map<Stri
 internal object GuardianGait {
     const val HEIGHT=2.25f
     val HEAD_SOCKET=V3(0f,.70f,0f)
+    val jointNames=listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","LHand","RUpperArm","RForearm","RHand")
     private const val STEP=1.34f
     private const val STANCE=.62f
     private const val THIGH=.49f
@@ -133,7 +134,10 @@ internal object GuardianGait {
             bones[id+"UpperArm"]=Bone3(shoulder,upper)
             bones[id+"Forearm"]=Bone3(elbow,lower)
             val forearm=bones.getValue(id+"Forearm")
-            if(side<0f)cast=forearm.local(V3(0f,.055f,.275f)) else ward=forearm.local(V3(0f,-.15f,.37f))
+            val wrist=forearm.local(V3(0f,-.33f,0f))
+            val hand=Bone3(wrist,if(side<0f)V3(lower.x*.45f,-1f+wind*1.6f+a*.7f,lower.z*.65f+.15f).unit() else lower)
+            bones[id+"Hand"]=hand
+            if(side<0f)cast=hand.local(V3(0f,.35f,.20f)) else ward=forearm.local(V3(0f,-.15f,.37f))
         }
         return GuardianPose3(root,yaw,bones,cast,body.local(V3(0f,.34f,.30f)),ward)
     }
