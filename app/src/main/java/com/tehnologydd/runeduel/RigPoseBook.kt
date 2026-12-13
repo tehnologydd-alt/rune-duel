@@ -22,6 +22,29 @@ internal class RigPoseBook(private val source:RigProfile){
     fun frames(actor:String,action:RigAction):List<Int> =
         tracks[actor to action].orEmpty().map{it.frame}.distinct().sorted()
 
+    /** A single authored key is a target pose, not a brief flash in the middle
+     * of an effect. Hold it through the meaningful part of the spell.
+     * Multi-key timelines retain their authored order and spacing. */
+    fun playbackPhase(actor:String,action:RigAction,effectPhase:Float):Float {
+        val p=effectPhase.coerceIn(0f,1f)
+        val frames=frames(actor,action)
+        if(action==RigAction.IDLE)return 0f
+        if(frames.isEmpty())return p
+        val contact=SpellVisuals.CONTACT
+        val normalized=if(action==RigAction.HIT)((p-contact)/(1f-contact)).coerceIn(0f,1f) else p
+        if(frames.size!=1||frames[0] !in 1..99)return normalized
+        val key=frames[0]/100f
+        val enter=when(action){RigAction.ATTACK->.28f;RigAction.GUARD->.35f;RigAction.HIT->.24f;else->.5f}
+        val leave=when(action){RigAction.ATTACK->.63f;RigAction.GUARD->.80f;RigAction.HIT->.52f;else->.5f}
+        fun smooth(t:Float):Float{val x=t.coerceIn(0f,1f);return x*x*(3f-2f*x)}
+        return when{
+            normalized<enter->key*smooth(normalized/enter)
+            normalized<=leave->key
+            else->key+(1f-key)*smooth((normalized-leave)/(1f-leave))
+        }
+    }
+    fun hasAction(actor:String,action:RigAction)=frames(actor,action).isNotEmpty()
+
     fun resolve(actor:String,action:RigAction,phase:Float):RigProfile{
         val idle=tracks[actor to RigAction.IDLE].orEmpty().associate{it.key to it.value}
         val active=if(action==RigAction.IDLE)emptyList() else tracks[actor to action].orEmpty()
