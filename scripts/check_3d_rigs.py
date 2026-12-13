@@ -131,7 +131,7 @@ for kind in ("guardian", "witch", "dragon"):
                 assert mat["emissiveTexture"]["index"]==texture_count-1
         witch_art = model["asset"].get("extras", {}).get("witchArtworkBake")
         if witch_art:
-            assert kind=="witch" and witch_art["version"]==1 and witch_art["mappedNodes"]>=50
+            assert kind=="witch" and witch_art["version"] in (1,2) and witch_art["mappedNodes"]>=50
             assert witch_art["sourceSha256"]=="c273f3d46bb3e9b3d4f7bf1e92138194f1f69546452162c1d696ea79f6780976"
             assert {"face","hood","bodice","robe upper","robe lower","cape","staff shaft","staff crystal"}<=set(witch_art["regions"])
             texture_count+=2
@@ -151,6 +151,16 @@ for kind in ("guardian", "witch", "dragon"):
                 if node["name"]=="Staff shaft":
                     assert all(0.35-1e-5<=(u*1024-512-8.5)/239<=.65+1e-5 and 0<(v*1024-768)/256<1 for u,v in uv)
             assert {"Face","Open hood","Fitted bodice","Pleated upper robe","Flowing lower robe","Flowing mantle","Staff shaft","Ice crystal"} <= {n["name"] for n in mapped}
+            if witch_art["version"]==2:
+                assert model["asset"]["extras"]["witchSculptPass"]==1
+                for name in ("Nose","Lips","Eye-1","Eye1","Iris-1","Iris1"):
+                    assert nodes[names[name]]["scale"]==[.001,.001,.001]
+                    assert name not in {n["name"] for n in mapped}
+                for name in ("Pleated upper robe","Flowing lower robe","Hem","Flowing mantle"):
+                    mesh=model["meshes"][nodes[names[name]]["mesh"]]
+                    assert mesh["name"].endswith("sculpted hem")
+                assert nodes[names["Face"]]["scale"][0]<.28
+                assert abs(nodes[names["Staff shaft"]]["scale"][0]-.86)<1e-6
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)

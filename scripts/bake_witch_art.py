@@ -28,11 +28,123 @@ def point(node,p):
     a,b,c=2*(q[1]*z-q[2]*y),2*(q[2]*x-q[0]*z),2*(q[0]*y-q[1]*x)
     return (x+q[3]*a+q[1]*c-q[2]*b+t[0],y+q[3]*b+q[2]*a-q[0]*c+t[1],z+q[3]*c+q[0]*b-q[1]*a+t[2])
 
+# Cosmetic pass in local joint space; the 11 animated joints and staff socket
+# retain their original transforms. The original face artwork already includes
+# eyes, brows and mouth, so the old protruding proxy facial parts are buried.
+FACE_PROXY=("Nose","Lips","Eye-1","Eye1","Iris-1","Iris1","Witch brow -1","Witch brow 1",
+            "Witch upper lash -1","Witch upper lash 1","Witch cheek contour -1","Witch cheek contour 1")
+
+def sculpt_witch(encoded):
+    raw=base64.b64decode(encoded)
+    magic,version,total,n,tag=struct.unpack_from("<5I",raw)
+    assert (magic,version,total,tag)==(0x46546c67,2,len(raw),0x4e4f534a)
+    m=json.loads(raw[20:20+n]);length,bt=struct.unpack_from("<2I",raw,20+n)
+    assert bt==0x004e4942 and 28+n+length==len(raw)
+    binary=bytearray(raw[28+n:])
+    nodes=m["nodes"];names={node["name"]:node for node in nodes}
+    rig=copy.deepcopy({name:node for name,node in names.items() if name.startswith("RDJ_") or name=="StaffGrip"})
+    grip=copy.deepcopy({name:node for name,node in names.items() if name.startswith(("LFinger","LThumb","Staff finger wrap")) or name=="Ice crystal"})
+    assert len(nodes)==106 and len(rig)==12
+    def scale(name,x,y,z):
+        node=names[name]
+        node["scale"]=[a*b for a,b in zip(node.get("scale",[1,1,1]),(x,y,z))]
+    for i in names["RDJ_Head"]["children"]:
+        node=nodes[i]
+        if "mesh" not in node: continue
+        scale(node["name"],.88,.91,.91)
+        x,y,z=node.get("translation",[0,0,0])
+        node["translation"]=[x*.88,.13+(y-.13)*.91,z*.91]
+    scale("Face",.94,1.01,.91)
+    for name in FACE_PROXY:
+        # Keep the nodes for compatibility but completely inside the head.
+        names[name]["translation"]=[0,.13,.035]
+        names[name]["scale"]=[.001,.001,.001]
+    scale("Open hood",1.12,1.04,1.06)
+    for name in ("Hood crest","Hood silver crest","Hood rune"):
+        scale(name,.72,.76,.70)
+    for name in ("Fitted bodice","Collar","Belt","Neck scarf joint"):
+        scale(name,.92,1,.94)
+    for name in ("Pleated upper robe","Flowing lower robe","Hem"):
+        scale(name,.91,1,.96)
+    scale("Flowing mantle",.90,.98,.96)
+    for side in "LR":
+        for name in (side+"Sleeve",side+"Elbow",side+"Forearm sleeve",side+"Cuff"):
+            scale(name,.88,1,.88)
+    scale("Staff shaft",.86,1,.86)
+    for name in ("Staff collar","Staff base"):
+        scale(name,.82,.88,.82)
+    for name in names:
+        if name.startswith(("Crystal prong","Staff silver bead")):scale(name,.76,.86,.76)
+        if name in ("Belt jewel","Bodice jewel") or name.startswith(("Shoulder ice clasp","Ice earring")) or name.endswith(" cuff jewel"):
+            scale(name,.52,.62,.60)
+    for name in ("Bodice silver setting","Belt silver setting"):
+        scale(name,.72,.78,.72)
+
+    # Sculpt torn, layered hems in the existing dense skirt mesh. A common
+    # displacement field on the lower robe and its trim prevents open seams.
+    # Preserve triangle topology and transform normals with the Jacobian.
+    def deform(name,amp,bottom,span,lobes):
+        node=names[name];mesh=m["meshes"][node["mesh"]]
+        assert len(mesh["primitives"])==1
+        prim=mesh["primitives"][0];attrs=prim["attributes"]
+        def read(i):
+            a=m["accessors"][i];v=m["bufferViews"][a["bufferView"]]
+            assert a["type"]=="VEC3" and a["componentType"]==5126
+            start=v.get("byteOffset",0)+a.get("byteOffset",0)
+            return [struct.unpack_from("<3f",binary,start+j*v.get("byteStride",12)) for j in range(a["count"])]
+        def write(values,position):
+            payload=struct.pack("<"+"f"*(len(values)*3),*(x for p in values for x in p))
+            binary.extend(b"\0"*((-len(binary))%4))
+            view=len(m["bufferViews"])
+            m["bufferViews"].append({"buffer":0,"byteOffset":len(binary),"byteLength":len(payload),"target":34962})
+            binary.extend(payload)
+            a={"bufferView":view,"componentType":5126,"count":len(values),"type":"VEC3"}
+            if position:
+                a["min"]=[min(p[i] for p in values) for i in range(3)]
+                a["max"]=[max(p[i] for p in values) for i in range(3)]
+            m["accessors"].append(a)
+            return len(m["accessors"])-1
+        def dy(x,y,z):
+            angle=math.atan2(z/.65,x)
+            # Uneven, pointed fabric panels, rather than a straight circular hem.
+            wave=(.5+.5*math.sin(lobes*angle+.25*math.sin(3*angle)))**1.4
+            ramp=max(0,min(1,(bottom+span-y)/span))
+            return amp*wave*ramp*ramp
+        pos=read(attrs["POSITION"]);nor=read(attrs["NORMAL"])
+        changed=[];normal=[];e=.0001
+        for (x,y,z),(nx,ny,nz) in zip(pos,nor):
+            f=dy(x,y,z)
+            fx=(dy(x+e,y,z)-dy(x-e,y,z))/(2*e)
+            fy=(dy(x,y+e,z)-dy(x,y-e,z))/(2*e)
+            fz=(dy(x,y,z+e)-dy(x,y,z-e))/(2*e)
+            b=ny/max(.35,1+fy);a=nx-fx*b;c=nz-fz*b
+            length=math.sqrt(a*a+b*b+c*c)
+            changed.append((x,y+f,z));normal.append((a/length,b/length,c/length) if length>1e-9 else (nx,ny,nz))
+        assert len(pos)==len(changed)==len(normal)
+        assert max(abs(a[1]-b[1]) for a,b in zip(pos,changed))>.03
+        new=copy.deepcopy(mesh);new["name"]=mesh["name"]+" sculpted hem"
+        new["primitives"][0]["attributes"]["POSITION"]=write(changed,True)
+        new["primitives"][0]["attributes"]["NORMAL"]=write(normal,False)
+        node["mesh"]=len(m["meshes"]);m["meshes"].append(new)
+    deform("Pleated upper robe",.065,-.64,.27,7)
+    deform("Flowing lower robe",.145,-.65,.42,9)
+    deform("Hem",.145,-.65,.42,9)
+    # Shorten the cape's rectangular trailing edge into uneven fabric points.
+    deform("Flowing mantle",.14,-1.4,.45,5)
+    assert all(names[k]==v for k,v in rig.items())
+    assert all(names[k]==v for k,v in grip.items())
+    m["asset"].setdefault("extras",{})["witchSculptPass"]=1
+    binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
+    js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
+    out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
+    print("witch sculpt: narrower head, hidden duplicate facial proxies, torn robe and cape, preserved animated rig and staff grip")
+    return base64.b64encode(out).decode()+"\n"
+
 # Shared projection groups in local joint space, with material categories.
 def region(name,parent):
     if parent=="RDJ_Head":
-        if name in ("Face","Nose","Lips") or name.startswith(("Eye","Iris","Witch brow","Witch upper lash","Witch cheek contour")):
-            return ("face",0,0,2,0,1,"skin")
+        if name in FACE_PROXY:return None
+        if name=="Face":return ("face",0,0,2,.035,.88,"skin")
         if name=="Hair back": return ("hair back",2,2,2,0,1,"hair")
         if name.startswith("Hair strand"): return (name,1,2,2,0,1,"hair")
         if name=="Open hood" or name.startswith("Hood edge") or name in ("Hood crest","Hood silver crest"):
@@ -64,6 +176,7 @@ def region(name,parent):
     return None
 
 def bake_witch(encoded):
+    encoded=sculpt_witch(encoded)
     raw=base64.b64decode(encoded)
     magic,version,total,n,tag=struct.unpack_from("<5I",raw)
     assert (magic,version,total,tag)==(0x46546c67,2,len(raw),0x4e4f534a)
@@ -100,7 +213,7 @@ def bake_witch(encoded):
             "emissiveTexture":{"index":em},"emissiveFactor":emission_factor})
         return i
     baked={category:material(category,roughness,metal,ef) for category,roughness,metal,ef in (
-        ("skin",.78,0,[0,0,0]),("hair",.90,0,[0,0,0]),("cloth",.94,0,[.22,.18,.30]),
+        ("skin",.83,0,[0,0,0]),("hair",.90,0,[0,0,0]),("cloth",.91,0,[.22,.18,.30]),
         ("armor",.72,.12,[.35,.25,.48]),("metal",.62,.22,[.25,.30,.42]),
         ("wood",.86,0,[0,0,0]),("crystal",.40,0,[.85,1,1]))}
     entries=[];bounds={}
@@ -137,9 +250,14 @@ def bake_witch(encoded):
                 h=norm(z,lo[2],hi[2]) if side_face else norm(x,lo[0],hi[0])
                 if (side_face and nx>0) or (not side_face and nz<0):h=1-h
                 vertical=y0+(y1-y0)*(1-norm(y,lo[1],hi[1]))
-                if group=="face" and side_face:
-                    # Sample the cheek edge instead of repeating a second face on the side.
-                    h=(.04+.14*h) if nx<0 else (.82+.14*h)
+                if group=="face":
+                    # Only the continuous front face carries the complete facial
+                    # painting. Cheeks use edge colors and caps avoid the eyes.
+                    if side_face:
+                        h=(.06+.10*h) if nx<0 else (.84+.10*h)
+                    elif nz>=0:
+                        h=.055+.89*h
+                        if cap:vertical=.05+.07*norm(z,lo[2],hi[2]) if ny>0 else .79+.08*norm(z,lo[2],hi[2])
                 elif group=="staff shaft":
                     # Use the central shaft crop, with the same upright direction on each face.
                     h=.35+.30*h
@@ -164,7 +282,7 @@ def bake_witch(encoded):
         assert {k:v for k,v in a.items() if k!="mesh"}=={k:v for k,v in b.items() if k!="mesh"}
     assert binary[:len(original)]==original and len(views)==old_view_count+2+len(entries)
     assert len(accessors)==old_acc_count+len(entries)
-    m["asset"].setdefault("extras",{})["witchArtworkBake"]={"version":1,"mappedNodes":len(entries),"regions":sorted(bounds),"sourceSha256":PACK_SHA}
+    m["asset"].setdefault("extras",{})["witchArtworkBake"]={"version":2,"mappedNodes":len(entries),"regions":sorted(bounds),"sourceSha256":PACK_SHA}
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
