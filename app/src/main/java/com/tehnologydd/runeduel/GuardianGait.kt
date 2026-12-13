@@ -126,16 +126,16 @@ internal object GuardianGait {
             bones[id+"Foot"]=Bone3(foot,SpatialMotion.footPitch(swingPhase(time,side)).yaw(footYaw),footYaw)
             val shoulder=body.local(V3(side*.50f,.55f,0f))
             val swing=sin(time*2f*PI.toFloat()/STEP)*side*.12f*(1f-max(a,g))
-            val upper=if(side<0f)V3(-.30f-wind*.46f,-1f+wind*1.35f+a*.55f,swing+.19f-wind*.60f+a*1.20f).unit()
+            val upper=if(side<0f)V3(-.42f-wind*.46f,-1f+wind*1.35f+a*.55f,swing+.36f-wind*.60f+a*1.20f).unit()
                 else V3(.18f+g*.25f,-1f+g*.65f,swing+g*.85f).unit()
             val elbow=shoulder+upper*.39f
-            val lower=if(side<0f)V3(-.24f-wind*.16f,-1f+wind*1.7f+a*.9f,swing+.24f-wind*.25f+a*2.2f).unit()
+            val lower=if(side<0f)V3(-.38f-wind*.16f,-1f+wind*1.7f+a*.9f,swing+.41f-wind*.25f+a*2.2f).unit()
                 else V3(-g*.45f,-1f+g*1.20f,swing+g*1.9f).unit()
             bones[id+"UpperArm"]=Bone3(shoulder,upper)
             bones[id+"Forearm"]=Bone3(elbow,lower)
             val forearm=bones.getValue(id+"Forearm")
             val wrist=forearm.local(V3(0f,-.33f,0f))
-            val hand=Bone3(wrist,if(side<0f)V3(lower.x*.45f,-1f+wind*1.6f+a*.7f,lower.z*.65f+.15f).unit() else lower)
+            val hand=Bone3(wrist,if(side<0f)V3(lower.x*.45f,-1f+wind*1.6f+a*.7f,lower.z*.65f+.15f).unit() else lower,if(side<0f)WeaponGrip3.HAMMER_WRIST_HEADING else 0f)
             bones[id+"Hand"]=hand
             if(side<0f)cast=WeaponGrip3.hammer(hand) else ward=forearm.local(V3(0f,-.15f,.37f))
         }
