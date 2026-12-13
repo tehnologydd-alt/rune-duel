@@ -38,6 +38,7 @@ private fun EffectKind.tint()=when(this){
 @Composable
 internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:Modifier=Modifier.fillMaxWidth().height(208.dp)) {
     var beat by remember { mutableStateOf<DuelBeat?>(null) }
+    var lastBeat by remember { mutableStateOf(false) }
     val phase=remember { Animatable(0f) }
     val report by rememberUpdatedState(onPlaying)
     val context=LocalContext.current
@@ -72,12 +73,12 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     LaunchedEffect(battle) {
         report(battle.effects.isNotEmpty())
         try {
-            val beats=DuelPlayback.beats(battle.effects)
-            for(next in beats) {
-                phase.snapTo(0f);beat=next
+            val beats=DuelPlayback.beats(battle.effects,battle.mage.hp==0)
+            for((index,next) in beats.withIndex()) {
+                phase.snapTo(0f);lastBeat=index==beats.lastIndex;beat=next
                 phase.animateTo(1f,tween(if(beats.size>6)1100 else 1650,easing=LinearEasing))
             }
-        } finally { beat=null;report(false) }
+        } finally { beat=null;lastBeat=false;report(false) }
     }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
@@ -90,16 +91,15 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val time=clock.floatValue
             val enemyAttack=foe!=null&&foe.kind!=EffectKind.SHIELD
             val mageAttack=me!=null&&me.kind!=EffectKind.SHIELD
-            val enemyHit=me?.let{it.toEnemy&&it.kind!=EffectKind.CONTROL&&it.absorbed<it.amount}==true
+            val enemyHit=me?.let{it.toEnemy&&it.kind!=EffectKind.CONTROL&&it.shieldBefore!=null&&it.absorbed<it.amount}==true
             val mageHit=foe?.let{!it.toEnemy&&it.absorbed<it.amount}==true
             val enemyBlocking=foe?.kind==EffectKind.SHIELD||me?.absorbed?.let{it>0}==true
             val mageBlocking=me?.kind==EffectKind.SHIELD||foe?.absorbed?.let{it>0}==true
             fun action(attack:Boolean,hit:Boolean,guard:Boolean)=when{
                 // Partial absorption can still lead to a hit after the shield contact.
-                guard&&(!hit||p<SpellVisuals.CONTACT)->RigAction.GUARD
                 hit&&p>=SpellVisuals.CONTACT->RigAction.HIT
-                guard->RigAction.GUARD
                 attack->RigAction.ATTACK
+                guard->RigAction.GUARD
                 else->RigAction.IDLE
             }
             val enemyActor=battle.enemyKind.name.lowercase()
@@ -122,9 +122,9 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 val raw=RigMotion.pose(0f,authoredPhase,actorAction==RigAction.ATTACK,actorAction==RigAction.HIT,dead,actorAction==RigAction.GUARD)
                 return if(actorAction==RigAction.GUARD)raw.copy(guard=defenseLift(authoredPhase)) else raw
             }
-            val enemyBasePose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
+            val enemyBasePose=if(battle.enemyKind==EnemyKind.DRAGON)RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(active==null||lastBeat&&p>.9f),enemyBlocking)
                 else motion(enemyAction,enemyCustom,enemyPhase,enemyAttack,enemyHit,enemyBlocking,battle.enemy.hp==0&&(!enemyHit||p>.9f))
-            val mageBasePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(!mageHit||p>.9f))
+            val mageBasePose=motion(mageAction,mageCustom,magePhase,mageAttack,mageHit,mageBlocking,battle.mage.hp==0&&(active==null||lastBeat&&p>.9f))
             val impact=if(active!=null&&p>.62f)sin((p-.62f)/.38f*PI).toFloat().coerceAtLeast(0f) else 0f
             val activity=if(active==null)0f else sin(p*PI).toFloat().coerceAtLeast(0f)
             val movement=ArenaMotion.sample(battle.enemyKind,time,activity,if(enemyHit)impact else 0f,enemyBasePose.fall>.5f)
@@ -156,7 +156,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
                 else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,enemyCalibration)
             val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
-                val sh=(ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)*ArenaPerspective.characterScale(battle.enemyKind))
+                val sh=(ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)*ArenaPerspective.characterScale(battle.enemyKind)*movement.depth)
                 val sw=sh*enemySprite.width/enemySprite.height
                 drawArt(enemySprite,ep-Offset(sw/2,sh),Size(sw,sh),if(battle.enemy.hp==0).38f else 1f)
             }else if(!rigDrawn)withTransform({translate(ep.x,ep.y);scale(enemyScale,enemyScale,Offset.Zero)}){frontEnemy(battle.enemyKind,battle.enemy.hp==0)}
