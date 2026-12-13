@@ -2,6 +2,7 @@ import base64
 import json
 import math
 import struct
+import zlib
 from pathlib import Path
 
 ROOT = Path("app/src/main/assets/models")
@@ -77,4 +78,34 @@ for kind in ("guardian", "witch", "dragon"):
     for child, parent in expected.items():
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
+    if kind == "guardian" and model["asset"].get("generator") == "Rune Duel guardian art pass 1":
+        assert len(model["textures"]) == 7
+        assert len(model["images"]) == 7
+        binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
+        assert binary_tag == 0x004E4942
+        binary = data[28 + size:28 + size + binary_length]
+        for image in model["images"]:
+            view = model["bufferViews"][image["bufferView"]]
+            start = view["byteOffset"]
+            png = binary[start:start + view["byteLength"]]
+            assert png[:8] == b"\x89PNG\r\n\x1a\n"
+            offset, compressed = 8, bytearray()
+            while offset < len(png):
+                n, tag = struct.unpack_from(">I4s", png, offset)
+                chunk = png[offset + 8:offset + 8 + n]
+                crc = struct.unpack_from(">I", png, offset + 8 + n)[0]
+                assert zlib.crc32(tag + chunk) == crc
+                if tag == b"IHDR":
+                    assert struct.unpack(">2I5B", chunk) == (96, 96, 8, 2, 0, 0, 0)
+                elif tag == b"IDAT":
+                    compressed.extend(chunk)
+                offset += 12 + n
+            pixels = zlib.decompress(compressed)
+            assert len(pixels) == 96 * (96 * 3 + 1)
+        for mesh in model["meshes"]:
+            for primitive in mesh["primitives"]:
+                if primitive["material"] < 4:
+                    attrs = primitive["attributes"]
+                    assert model["accessors"][attrs["TEXCOORD_0"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
+        print("guardian: PBR texture payloads, UV counts and PNG checksums validated")
     print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")
