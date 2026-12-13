@@ -4,7 +4,7 @@ import kotlin.math.*
 
 internal object WeaponGrip3 {
     val socket=V3(0f,-.075f,.065f)
-    const val HAMMER_ANGLE=65f
+    const val HAMMER_ANGLE=120f
     const val STAFF_ANGLE=8f
     private fun point(local:V3,angle:Float):V3{
         val r=angle*PI.toFloat()/180f
