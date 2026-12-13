@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Validate 3D character rig assets
+        run: python3 scripts/check_3d_rigs.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
