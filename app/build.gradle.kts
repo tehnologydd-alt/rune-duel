@@ -10,8 +10,8 @@ android {
         applicationId = "com.tehnologydd.runeduel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "0.8.4"
+        versionCode = 40
+        versionName = "0.8.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
