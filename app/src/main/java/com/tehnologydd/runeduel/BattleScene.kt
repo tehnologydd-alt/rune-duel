@@ -45,7 +45,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val artRevision=LocalArtRevision.current
     val equipment=LocalMageAppearance.current
     val rigProfile=LocalRigProfile.current
-    val calibration=remember(rigProfile){RigCalibration(rigProfile)}
+    val poseBook=remember(rigProfile){RigPoseBook(rigProfile)}
     val mageParts=remember(context,artRevision){prepareGripLayers("mage",RigCatalog.mage.mapNotNull{id->loadArt(context,"art/sprites/mage/$id.png")?.let{id to it}}.toMap())}
     val enemyParts=remember(context,artRevision,battle.enemyKind){prepareGripLayers(battle.enemyKind.name.lowercase(),RigCatalog.parts(battle.enemyKind).mapNotNull{id->loadArt(context,"art/sprites/${battle.enemyKind.name.lowercase()}/$id.png")?.let{id to it}}.toMap())}
     val dragonArt=remember(context,artRevision,battle.enemyKind){
@@ -94,6 +94,9 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val mageHit=e?.fromEnemy==true&&!e.toEnemy&&e.absorbed<e.amount
             val enemyBlocking=(shieldEvent&&e?.fromEnemy==true)||(e?.fromEnemy==false&&e.toEnemy&&e.absorbed>0)
             val mageBlocking=(shieldEvent&&e?.fromEnemy==false)||(e?.fromEnemy==true&&!e.toEnemy&&e.absorbed>0)
+            fun action(attack:Boolean,hit:Boolean,guard:Boolean)=when{guard->RigAction.GUARD;hit->RigAction.HIT;attack->RigAction.ATTACK;else->RigAction.IDLE}
+            val enemyCalibration=RigCalibration(poseBook.resolve(battle.enemyKind.name.lowercase(),action(enemyAttack,enemyHit,enemyBlocking),p))
+            val mageCalibration=RigCalibration(poseBook.resolve("mage",action(mageAttack,mageHit,mageBlocking),p))
             val enemyMotion=RigMotion.pose(time,p,enemyAttack,enemyHit,battle.enemy.hp==0&&(!enemyHit||p>.9f),enemyBlocking)
             val mageMotion=RigMotion.pose(time,p,mageAttack,mageHit,battle.mage.hp==0&&(!mageHit||p>.9f),mageBlocking)
             val enemyPose=if(battle.enemyKind!=EnemyKind.DRAGON&&enemyBlocking)enemyMotion.copy(guard=defenseLift(p)) else enemyMotion
@@ -117,7 +120,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val ripple=if(e!=null&&e.absorbed>0&&p>=.59f)((p-.59f)/.41f).coerceIn(0f,1f) else 0f
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,false)
             val anchors=if(dragonArt!=null)drawDragonMesh(dragonArt,ep,dragonBounds.width,dragonBounds.height,enemyPose)
-                else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,calibration)
+                else drawEnemyRig(battle.enemyKind,enemyParts,ep,rigHeight,enemyPose,enemyAttack,enemyHit,enemyCalibration)
             val rigDrawn=anchors!=null
             if(!rigDrawn && enemySprite!=null){
                 val sh=(ArenaPerspective.spriteHeight(w,h,enemySprite.height.toFloat()/enemySprite.width,isDragonEnemy)*ArenaPerspective.characterScale(battle.enemyKind))
@@ -144,7 +147,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }else h*.40f
             val heroFront=heroFrontWard(w,h,fallbackHand,neckY)
             drawFrontWard(heroFront,heroTint,mageBarrier,time,if(e?.toEnemy==false)ripple else 0f,growth=frontalGrowth(p))
-            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,calibration)
+            val mageRig=drawMageRig(mageParts,w,h,magePose,equipment.staff,equipment.hand,mageCalibration)
             val mageWard=heroFront.contact
             if(mageRig==null&&firstPerson&&hand!=null&&staff!=null){
                 val staffH=min(h*.66f,w*.32f*staff.height/staff.width)
