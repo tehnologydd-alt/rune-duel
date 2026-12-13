@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 private enum class EditorActor(val label:String){ MAGE("Маг"), GUARDIAN("Страж"), WITCH("Ведьма") }
-private enum class PreviewMotion(val label:String){ IDLE("Стойка"), ATTACK("Атака"), GUARD("Защита"), HIT("Урон") }
+private enum class PreviewMotion(val label:String,val action:RigAction){ IDLE("Стойка",RigAction.IDLE), ATTACK("Атака",RigAction.ATTACK), GUARD("Защита",RigAction.GUARD), HIT("Урон",RigAction.HIT) }
+private enum class MarkerMode(val label:String){ SELECTED("Метки: одна"), ALL("Метки: все"), NONE("Метки: нет") }
 
 @Composable
 internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(RigProfile)->Boolean,onClose:()->Unit){
@@ -54,7 +55,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     var confirmReset by remember{mutableStateOf(false)}
     var fullPreview by remember{mutableStateOf(false)}
     var poseMode by remember{mutableStateOf(true)}
-    var showBones by remember{mutableStateOf(true)}
+    var markers by remember{mutableStateOf(MarkerMode.SELECTED)}
     var camera by remember(actor){mutableStateOf(RigPreviewCamera())}
     var panMode by remember{mutableStateOf(false)}
     val grip=if(selectedHand=="cast_hand_gold"||selectedHand=="cast_hand_royal")"grip_hand_gold" else "grip_hand_basic"
@@ -66,10 +67,51 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     }
     val keys=parts.flatMap{id->listOf(id)+JointCatalog.segments(actor.name.lowercase(),id)}.distinct().map{prefix+it}
     LaunchedEffect(keys){if(selected !in keys)selected=keys.first()}
-    val a=draft[selected]?:RigAdjustment()
-    fun set(value:RigAdjustment){draft=RigEditLocks.change(draft,selected,value)}
-    val weaponEnd=selected.endsWith("_tip")||selected.endsWith("_tail")
-    val manual=!poseMode||weaponEnd
+    val book=remember(draft){RigPoseBook(draft)}
+    val actorKey=actor.name.lowercase()
+    val effective=book.resolve(actorKey,motion.action,phase)
+    val poseEditing=poseMode&&RigPoseBook.posePart(selected)
+    val baseA=draft[selected]?:RigAdjustment()
+    val a=if(poseEditing)effective[selected]?:baseA else baseA
+    val manual=!poseEditing
+    fun stopAtFrame():Float {
+        playing=false
+        val at=if(motion==PreviewMotion.IDLE)0f else (phase*100f).roundToInt()/100f
+        phase=at
+        return at
+    }
+    fun set(value:RigAdjustment){
+        if(baseA.locked)return
+        if(poseEditing){
+            val at=stopAtFrame()
+            val current=RigPoseBook(draft)
+            val state=current.resolve(actorKey,motion.action,at)
+            draft=current.saveFrame(actorKey,motion.action,at,keys,state+(selected to value.bounded()))
+        }else draft=RigEditLocks.change(draft,selected,value)
+    }
+    fun phaseKey(who:EditorActor,what:PreviewMotion)="phase_"+who.name+"_"+what.name
+    fun rememberPhase(){draftPrefs.edit().putFloat(phaseKey(actor,motion),phase).apply()}
+    fun changeMotion(next:PreviewMotion){
+        rememberPhase()
+        playing=false
+        motion=next
+        phase=if(next==PreviewMotion.IDLE)0f else draftPrefs.getFloat(phaseKey(actor,next),.5f).coerceIn(0f,1f)
+    }
+    fun changeActor(next:EditorActor){
+        rememberPhase()
+        playing=false
+        actor=next
+        motion=PreviewMotion.IDLE
+        phase=0f
+    }
+    fun savePose(){
+        val at=stopAtFrame()
+        val current=RigPoseBook(draft)
+        val next=current.saveFrame(actorKey,motion.action,at,keys,current.resolve(actorKey,motion.action,at))
+        draft=next
+        rememberPhase()
+        message=if(onApply(next))"Поза «${motion.label}» · ${(at*100).roundToInt()}% сохранена" else "Поза в черновике. Не удалось применить карту."
+    }
     val weaponKeys=keys.filter{it.endsWith("_tip")||it.endsWith("_tail")}
     val currentDraft by rememberUpdatedState(draft)
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
@@ -86,7 +128,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 val input=context.contentResolver.openInputStream(uri)?:error("Не удалось открыть файл")
                 input.bufferedReader().use{reader->
                     val out=StringBuilder();val buffer=CharArray(4096)
-                    while(true){val count=reader.read(buffer);if(count<0)break;require(out.length+count<=128_000){"Файл слишком большой"};out.append(buffer,0,count)}
+                    while(true){val count=reader.read(buffer);if(count<0)break;require(out.length+count<=RigProfiles.MAX_JSON){"Файл слишком большой"};out.append(buffer,0,count)}
                     RigProfiles.decode(out.toString())
                 }
             }}.onSuccess{draft=it;message="Карта загружена. Нажми «Сохранить»."}.onFailure{message=it.message?:"Ошибка импорта"}
@@ -137,8 +179,12 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
         val h=handles[key]
         if(h!=null&&draft[key]?.locked!=true){
             val factor=if(currentActor==EditorActor.MAGE)virtualW/300f else ArenaPerspective.enemyHeight(virtualW,virtualH,if(currentActor==EditorActor.WITCH)EnemyKind.WITCH else EnemyKind.GUARDIAN)/300f
-            if(currentPoseMode&&!key.endsWith("_tip")&&!key.endsWith("_tail")){
-                draft=RigPoseEditing.drag(draft,key,handles,delta,factor)
+            if(currentPoseMode&&RigPoseBook.posePart(key)){
+                val at=stopAtFrame()
+                val current=RigPoseBook(draft)
+                val state=current.resolve(actor.name.lowercase(),motion.action,at)
+                val updated=RigPoseEditing.drag(state,key,handles,delta,factor)
+                if(updated!=state)draft=current.saveFrame(actor.name.lowercase(),motion.action,at,keys,updated)
             }else{
                 val d=rotatePoint(delta,Offset.Zero,-h.axes)/factor.coerceAtLeast(.001f)
                 val old=draft[key]?:RigAdjustment()
@@ -175,12 +221,12 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
     }){insets->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={actor=item;playing=false;motion=PreviewMotion.IDLE},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
+                    EditorActor.entries.forEach{item->FilterChip(selected=actor==item,onClick={if(actor!=item)changeActor(item)},label={Text(item.label,fontSize=12.sp)},modifier=Modifier.weight(1f))}
                 }
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     FilterChip(selected=poseMode,onClick={poseMode=true},label={Text("Поза · IK",fontSize=11.sp)})
                     FilterChip(selected=!poseMode,onClick={poseMode=false},label={Text("Крепления",fontSize=11.sp)})
-                    FilterChip(selected=showBones,onClick={showBones=!showBones},label={Text("Кости",fontSize=11.sp)})
+                    FilterChip(selected=markers!=MarkerMode.NONE,onClick={markers=MarkerMode.entries[(markers.ordinal+1)%MarkerMode.entries.size]},label={Text(markers.label,fontSize=10.sp)})
                 }
                 EditorChoice("Деталь",selected,keys){selected=it}
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
@@ -268,7 +314,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                             scale(camera.zoom,camera.zoom,Offset.Zero)
                             translate(-cameraCenter.x,-cameraCenter.y)
                         }){
-                        val cal=RigCalibration(draft,observePart={key,part,world->
+                        val cal=RigCalibration(effective,observePart={key,part,world->
                             alphaBounds[part.id]?.let{alpha->
                                 val area=renderedRigBounds(part,images,alpha,world)
                                 bounds[key]=unionRigBounds(bounds[key],area)
@@ -285,34 +331,53 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                             val tint=if(actor==EditorActor.WITCH)Color(0xFFA7C4FF) else Color(0xFFB6E8DC)
                             drawFrontWard(enemyFrontWard(ArenaPerspective.enemyFeet(virtualW,virtualH,kind),rigHeight,anchor.ward,virtualW),tint,frontalOpacity(phase),phase*2f,growth=frontalGrowth(phase))
                         }
-                        if(showBones)handles.values.forEach{h->
+                        // Fixed screen-size fine ticks; no rings covering the artwork.
+                        val screenScale=(fit*camera.zoom).coerceAtLeast(.001f)
+                        val tick=2.5.dp.toPx()/screenScale
+                        val stroke=.7.dp.toPx()/screenScale
+                        if(markers==MarkerMode.ALL)handles.values.forEach{h->
                             val parent=RigPoseEditing.parent(h.key,handles.keys)?.let{handles[it]}
-                            if(parent!=null)drawLine(Color(0xFF63DFD4).copy(alpha=.62f),parent.center,h.center,1.6f)
+                            if(parent!=null)drawLine(Color(0xFF63DFD4).copy(alpha=.36f),parent.center,h.center,stroke)
                         }
-                        handles.values.forEach{h->
-                            val color=if(draft[h.key]?.locked==true)Color(0xFF80D6A4) else if(h.key==selected)Gold else Color.White.copy(alpha=.35f)
-                            drawCircle(color,if(h.key==selected)7f else 3f,h.center,style=Stroke(1.5f))
-                            if(h.key==selected){drawLine(color,h.center-Offset(11f,0f),h.center+Offset(11f,0f),1f);drawLine(color,h.center-Offset(0f,11f),h.center+Offset(0f,11f),1f)}
-                        }
-                        anchor?.let{
-                            drawCircle(Color(0xFFFF8C51),5f,it.cast,style=Stroke(2f))
-                            drawCircle(Color(0xFF65D9FF),5f,it.ward,style=Stroke(2f))
+                        if(markers!=MarkerMode.NONE)handles.values.filter{markers==MarkerMode.ALL||it.key==selected}.forEach{h->
+                            val color=if(draft[h.key]?.locked==true)Color(0xFF80D6A4) else if(h.key==selected)Gold else Color.White.copy(alpha=.45f)
+                            val length=if(h.key==selected)tick else tick*.55f
+                            val gap=length*.28f
+                            drawLine(color,h.center-Offset(length,0f),h.center-Offset(gap,0f),stroke)
+                            drawLine(color,h.center+Offset(gap,0f),h.center+Offset(length,0f),stroke)
+                            drawLine(color,h.center-Offset(0f,length),h.center-Offset(0f,gap),stroke)
+                            drawLine(color,h.center+Offset(0f,gap),h.center+Offset(0f,length),stroke)
                         }
                         }
                     }
                 }
-                Text("Два пальца — масштаб и сдвиг. Двойное касание — 100%. Зелёный шарнир — зафиксирован.",fontSize=10.sp,color=Gold)
+                Text("Два пальца — масштаб и сдвиг. Двойное касание — 100%. Метки можно полностью скрыть.",fontSize=10.sp,color=Gold)
                 Text(if(poseMode)"Поза: потяни кисть или стопу — локоть или колено согнутся, длина костей сохранится." else "Крепления: настрой положение и размер спрайта. Дочерние детали следуют за родителем.",fontSize=11.sp,color=Gold)
-                Text("Золото — выбранный шарнир · бирюзовый — связь костей",fontSize=10.sp,color=Gold)
+                Text("Крепления общие для всех поз. Режим «Поза · IK» сохраняет движение отдельно.",fontSize=10.sp,color=Gold)
                 Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                     PreviewMotion.entries.forEach{item->
-                        FilterChip(selected=motion==item,onClick={motion=item;playing=false;phase=.5f},label={Text(item.label,fontSize=10.sp)},modifier=Modifier.weight(1f))
+                        FilterChip(selected=motion==item,onClick={if(motion!=item)changeMotion(item)},label={Text(item.label,fontSize=10.sp)},modifier=Modifier.weight(1f))
                     }
                 }
                 if(motion!=PreviewMotion.IDLE)Row(verticalAlignment=Alignment.CenterVertically){
                     TextButton(onClick={playing=!playing}){Text(if(playing)"Пауза" else "Пуск",fontSize=11.sp)}
-                    Slider(value=phase,onValueChange={playing=false;phase=it},modifier=Modifier.weight(1f))
+                    Slider(value=phase,onValueChange={playing=false;phase=(it*100f).roundToInt()/100f;rememberPhase()},modifier=Modifier.weight(1f))
                     Text("${(phase*100).roundToInt()}%",fontSize=11.sp)
+                }
+                val savedFrames=book.frames(actorKey,motion.action)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    Button(onClick={savePose()},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text("Сохранить позу · ${motion.label}",fontSize=12.sp)}
+                    TextButton(onClick={
+                        val at=stopAtFrame()
+                        draft=RigPoseBook(draft).resetFrame(actorKey,motion.action,at)
+                        message="Ключевой кадр сброшен (зафиксированные детали сохранены)"
+                    },contentPadding=PaddingValues(4.dp)){Text("Сброс кадра",fontSize=10.sp)}
+                }
+                if(savedFrames.isNotEmpty()){
+                    Text(if(motion==PreviewMotion.IDLE)"Стойка сохранена" else "Ключевые кадры · нажми для перехода",fontSize=10.sp,color=Gold)
+                    if(motion!=PreviewMotion.IDLE)Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                        savedFrames.forEach{frame->FilterChip(selected=(phase*100).roundToInt()==frame,onClick={playing=false;phase=frame/100f;rememberPhase()},label={Text("$frame%",fontSize=11.sp)})}
+                    }
                 }
                 if(!fullPreview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     if(actor==EditorActor.MAGE){
@@ -324,7 +389,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     Text("План отрисовки",fontSize=12.sp,color=Gold)
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         listOf(-1 to "Задний",0 to "Обычный",1 to "Передний").forEach{(z,label)->
-                            FilterChip(selected=(if(a.layer==0&&a.front)1 else a.layer)==z,onClick={set(a.copy(layer=z,front=z==1))},label={Text(label,fontSize=11.sp)},modifier=Modifier.weight(1f))
+                            FilterChip(selected=(if(a.layer==0&&a.front)1 else a.layer)==z,onClick={draft=RigEditLocks.change(draft,selected,baseA.copy(layer=z,front=z==1))},label={Text(label,fontSize=11.sp)},modifier=Modifier.weight(1f))
                         }
                     }
                     if(manual){
@@ -352,7 +417,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                     }
                     }
                     Row{
-                        TextButton(onClick={draft=draft-selected}){Text("Сброс детали",fontSize=11.sp)}
+                        TextButton(onClick={draft=if(poseEditing)RigPoseBook(draft).resetPart(selected,motion.action,stopAtFrame()) else draft-selected}){Text("Сброс детали",fontSize=11.sp)}
                         TextButton(onClick={confirmReset=true}){Text("Сброс незакреплённых",fontSize=11.sp)}
                     }
                     }
@@ -365,7 +430,7 @@ internal fun RigEditor(profile:RigProfile,appearance:MageAppearance,onApply:(Rig
                 Spacer(Modifier.height(8.dp))
         }
     }
-    if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить незакреплённые настройки?")},text={Text("Зафиксированные детали сохранятся. Карта изменится только после применения.")},confirmButton={TextButton(onClick={draft=RigEditLocks.resetUnlocked(draft);confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
+    if(confirmReset)AlertDialog(onDismissRequest={confirmReset=false},title={Text("Сбросить незакреплённые настройки?")},text={Text("Зафиксированные детали и сохранённые позы останутся. Сбросятся только незакреплённые общие крепления. Карта изменится после применения.")},confirmButton={TextButton(onClick={draft=draft.filterKeys{RigPoseBook.isPoseKey(it)}+RigEditLocks.resetUnlocked(draft.filterKeys{!RigPoseBook.isPoseKey(it)});confirmReset=false}){Text("Сбросить")}},dismissButton={TextButton(onClick={confirmReset=false}){Text("Отмена")}})
 }
 
 private fun partLabel(id:String):String {
