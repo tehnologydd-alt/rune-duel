@@ -6,7 +6,7 @@ import org.junit.Test
 class WitchFlightTest {
     @Test fun witchMovesInThreeDimensionsAtRest(){
         val a=WitchFlight.sample(0f,0f,0f,0f,false)
-        val b=WitchFlight.sample(1.2f,0f,0f,0f,false)
+        val b=WitchFlight.sample(1.7f,0f,0f,0f,false)
         assertTrue(kotlin.math.abs(b.travel.x-a.travel.x)>.3f)
         assertTrue(kotlin.math.abs(b.travel.y-a.travel.y)>.03f)
         assertTrue(kotlin.math.abs(b.travel.z-a.travel.z)>.03f)
