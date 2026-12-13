@@ -80,8 +80,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             }
         } finally { beat=null;lastBeat=false;report(false) }
     }
-    val enableGuardian3D=LocalGuardian3D.current&&battle.enemyKind==EnemyKind.GUARDIAN
-    var guardianReady by remember(enableGuardian3D){mutableStateOf(false)}
+    val enableGuardian3D=LocalGuardian3D.current&&battle.enemyKind in setOf(EnemyKind.GUARDIAN,EnemyKind.WITCH)
+    var guardianReady by remember(enableGuardian3D,battle.enemyKind){mutableStateOf(false)}
     fun guardianFrame(w:Float,h:Float):GuardianFrame3{
         val p=phase.value
         val current=beat
@@ -92,14 +92,14 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         val hit=incoming?.let{it.toEnemy&&it.shieldBefore!=null&&it.kind!=EffectKind.CONTROL&&it.amount>it.absorbed}==true
         val dead=battle.enemy.hp==0&&(current==null||lastBeat&&p>.9f)
         val pose=RigMotion.pose(clock.floatValue,p,attack,hit,dead,guard)
-        return GuardianFrame3.create(w,h,clock.floatValue,pose.anticipation*.5f+pose.release,if(guard)defenseLift(p) else 0f,pose.recoil,dead)
+        return GuardianFrame3.create(w,h,clock.floatValue,pose.anticipation*.5f+pose.release,if(guard)defenseLift(p) else 0f,pose.recoil,dead,battle.enemyKind)
     }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
         Canvas(Modifier.fillMaxSize()){
             if(backdrop!=null)drawBackdrop(backdrop) else perspectiveFloor(size.width,size.height)
         }
-        if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),::guardianFrame){guardianReady=it}
+        if(enableGuardian3D)Guardian3DLayer(Modifier.fillMaxSize(),battle.enemyKind,::guardianFrame){guardianReady=it}
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width;val h=size.height
             val p=phase.value
