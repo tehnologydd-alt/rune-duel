@@ -60,4 +60,27 @@ class SpatialMotionTest {
             assertEquals(0f,y.dot(z),.001f)
         }
     }
+    @Test fun renderedHeadLocalMatrixCannotTranslateAwayFromNeck(){
+        val axes=listOf(V3(1f,0f,0f),V3(0f,1f,0f),V3(0f,0f,1f),V3(0f,0f,0f))
+        for(i in 0..160){
+            val t=i*.13f
+            val states=listOf(
+                GuardianGait.sample(t,.8f,.5f,.9f,false,.6f) to GuardianGait.HEAD_SOCKET,
+                WitchFlight.sample(t,.7f,.9f,.8f,false) to WitchFlight.HEAD_SOCKET)
+            for((pose,socket) in states){
+                val parent=pose.bones.getValue("Torso")
+                val head=pose.bones.getValue("Head")
+                val m=head.attachedMatrix(parent,socket)
+                assertEquals(socket.x,m[12],0f)
+                assertEquals(socket.y,m[13],0f)
+                assertEquals(socket.z,m[14],0f)
+                for(v in axes){
+                    val local=V3(m[0]*v.x+m[4]*v.y+m[8]*v.z+m[12],
+                        m[1]*v.x+m[5]*v.y+m[9]*v.z+m[13],
+                        m[2]*v.x+m[6]*v.y+m[10]*v.z+m[14])
+                    assertTrue((parent.local(local)-head.local(v)).length()<.0001f)
+                }
+            }
+        }
+    }
 }
