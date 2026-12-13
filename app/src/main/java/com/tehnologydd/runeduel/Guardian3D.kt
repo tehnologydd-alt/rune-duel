@@ -50,19 +50,17 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
 internal val LocalGuardian3D=compositionLocalOf{false}
 
 @Composable
-internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onArtwork:(Int)->Unit={},onReady:(Boolean)->Unit){
+internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onReady:(Boolean)->Unit){
     val currentFrame by rememberUpdatedState(frame)
     val currentReady by rememberUpdatedState(onReady)
-    val currentArtwork by rememberUpdatedState(onArtwork)
-    val artRevision=LocalArtRevision.current
-    key(kind,artRevision){AndroidView(modifier=modifier,factory={context->
-        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)},{currentArtwork(it)})
+    key(kind){AndroidView(modifier=modifier,factory={context->
+        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)})
     },onReset=null,onRelease={it.release()})}
 }
 
 /** Filament runs only while attached to a window. TextureView allows the
  * ordinary Compose arena below and 2D magical effects above to stay intact. */
-private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit,private val artwork:(Int)->Unit):
+private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit):
     TextureView(context),Choreographer.FrameCallback,UiHelper.RendererCallback {
     private var engine:Engine?=null
     private var renderer:Renderer?=null
@@ -74,7 +72,6 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var fill=0
     private var rim=0
     private var magicLight=0
-    private var ambient:IndirectLight?=null
     private var lightOrigin:V3?=null
     private var lightHeight=0f
     private var material:UbershaderProvider?=null
@@ -106,12 +103,6 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             clearOptions=Renderer.ClearOptions().apply{clear=true;discard=true;clearColor=floatArrayOf(0f,0f,0f,0f)}
         }
         val s=e.createScene();scene=s
-        if(kind==EnemyKind.GUARDIAN){
-            // Diffuse environmental light survives direct-light shadows and fills
-            // the unprojected armor, legs and weapon without changing other enemies.
-            val ibl=IndirectLight.Builder().irradiance(1,floatArrayOf(.85f,.89f,1f)).intensity(28000f).build(e)
-            ambient=ibl;s.indirectLight=ibl
-        }
         cameraEntity=EntityManager.get().create()
         val c=e.createCamera(cameraEntity).apply{
             lookAt(0.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.0)
@@ -152,20 +143,10 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val rl=ResourceLoader(e,true);resources=rl
         val modelPath="models/"+kind.name.lowercase()+"_prototype.glb.b64"
         val data=context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
-        val projected=if(kind==EnemyKind.GUARDIAN)GuardianArtworkProjection.apply(context,data) else GuardianArtworkProjection.Result(data,0)
-        fun load(bytes:ByteArray):FilamentAsset{
-            val buffer=ByteBuffer.allocateDirect(bytes.size).apply{put(bytes);flip()}
-            val candidate=al.createAsset(buffer)?:error("Invalid GLB")
-            try{rl.loadResources(candidate);e.flushAndWait();candidate.releaseSourceData();return candidate}
-            catch(t:Exception){al.destroyAsset(candidate);throw t}
-        }
-        var regions=projected.regions
-        val model=if(regions>0)try{load(projected.bytes)}catch(t:Exception){
-            Log.w("RuneDuel3D","Projected model rejected; using original 3D",t)
-            regions=0;load(data)
-        }else load(data)
+        val buffer=ByteBuffer.allocateDirect(data.size).apply{put(data);flip()}
+        val model=al.createAsset(buffer)?:error("Invalid guardian GLB")
         asset=model
-        artwork(regions)
+        rl.loadResources(model);model.releaseSourceData()
         s.addEntities(model.entities)
         val rm=e.renderableManager
         for(entity in model.entities){
@@ -210,7 +191,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             lm.setIntensity(instance,lumens*h*h)
         }
         // Camera faces -Z: fill is in front, rim behind the character.
-        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,275000f)
+        if(kind==EnemyKind.GUARDIAN)place(fill,-.30f,.40f,.90f,240000f)
         else place(fill,-.40f,.66f,.80f,185000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
@@ -278,7 +259,6 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     }
     fun release(){
         running=false
-        artwork(0)
         Choreographer.getInstance().removeFrameCallback(this)
         if(announced){announced=false;ready(false)}
         val e=engine?:return
@@ -290,8 +270,6 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         runCatching{material?.destroyMaterials();material?.destroy()};material=null
         runCatching{renderView?.let{e.destroyView(it)}};renderView=null
         runCatching{renderer?.let{e.destroyRenderer(it)}};renderer=null
-        runCatching{scene?.indirectLight=null}
-        runCatching{ambient?.let{e.destroyIndirectLight(it)}};ambient=null
         runCatching{scene?.let{e.destroyScene(it)}};scene=null
         for(entity in listOf(light,fill,rim,magicLight)){if(entity!=0)runCatching{e.destroyEntity(entity);EntityManager.get().destroy(entity)}}
         light=0;fill=0;rim=0;magicLight=0;lightOrigin=null;lightHeight=0f
