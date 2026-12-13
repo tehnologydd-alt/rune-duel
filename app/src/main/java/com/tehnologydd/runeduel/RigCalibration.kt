@@ -38,11 +38,14 @@ internal class RigCalibration(val profile:RigProfile=emptyMap(),val observePart:
 }
 internal object RigProfiles {
     const val FORMAT=1
+    const val MAX_JSON=2_000_000
     private val keyPattern=Regex("(mage|guardian|witch)/[a-z0-9_]{1,48}")
+    private val posePattern=Regex("(mage|guardian|witch)/pose/(idle_0|(?:attack|guard|hit)_(?:100|[1-9]?[0-9]))/[a-z0-9_]{1,48}")
+    private fun limit(key:String,value:RigAdjustment)=if(RigPoseBook.isPoseKey(key))RigAdjustment(dx=value.dx.coerceIn(-300f,300f),dy=value.dy.coerceIn(-300f,300f),angle=value.angle.coerceIn(-180f,180f)) else value.bounded()
     fun encode(profile:RigProfile):String {
         val parts=JSONObject()
         for((key,a) in profile.toSortedMap()){
-            val v=a.bounded()
+            val v=limit(key,a)
             parts.put(key,JSONObject().put("dx",v.dx.toDouble()).put("dy",v.dy.toDouble())
                 .put("scale",v.scale.toDouble()).put("angle",v.angle.toDouble())
                 .put("pivotX",v.pivotX.toDouble()).put("pivotY",v.pivotY.toDouble())
@@ -51,22 +54,22 @@ internal object RigProfiles {
         return JSONObject().put("format",FORMAT).put("parts",parts).toString(2)
     }
     fun decode(json:String):RigProfile {
-        require(json.length<=128_000){"Файл слишком большой"}
+        require(json.length<=MAX_JSON){"Файл слишком большой"}
         val root=JSONObject(json)
         require(root.getInt("format")==FORMAT){"Неподдерживаемый формат"}
         val parts=root.getJSONObject("parts")
-        require(parts.length()<=200){"Слишком много деталей"}
+        require(parts.length()<=10000){"Слишком много деталей"}
         return parts.keys().asSequence().associateWith{key->
-            require(keyPattern.matches(key)){"Недопустимая деталь: $key"}
+            require(keyPattern.matches(key)||posePattern.matches(key)){"Недопустимая деталь: $key"}
             val o=parts.getJSONObject(key)
             fun number(name:String,default:Float):Float {
                 val n=o.optDouble(name,default.toDouble()).toFloat()
                 require(n.isFinite()){"Некорректное число"}
                 return n
             }
-            RigAdjustment(number("dx",0f),number("dy",0f),number("scale",1f),number("angle",0f),
+            limit(key,RigAdjustment(number("dx",0f),number("dy",0f),number("scale",1f),number("angle",0f),
                 number("pivotX",0f),number("pivotY",0f),o.optBoolean("flip"),
-                number("socketX",0f),number("socketY",0f),o.optBoolean("front"),o.optInt("layer",if(o.optBoolean("front"))1 else 0),o.optBoolean("locked")).bounded()
+                number("socketX",0f),number("socketY",0f),o.optBoolean("front"),o.optInt("layer",if(o.optBoolean("front"))1 else 0),o.optBoolean("locked")))
         }
     }
     fun load(context:Context):RigProfile {
