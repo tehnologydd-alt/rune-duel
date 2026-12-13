@@ -84,9 +84,10 @@ for kind in ("guardian", "witch", "dragon"):
     for child, parent in expected.items():
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
-    if kind == "guardian" and model["asset"].get("generator") == "Rune Duel guardian art pass 1":
-        assert len(model["textures"]) == 7
-        assert len(model["images"]) == 7
+    if model["asset"].get("generator") in ("Rune Duel guardian art pass 1", "Rune Duel witch art pass 1"):
+        texture_count, resolution = (7, 96) if kind == "guardian" else (8, 128)
+        assert len(model["textures"]) == texture_count
+        assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
         assert binary_tag == 0x004E4942
         binary = data[28 + size:28 + size + binary_length]
@@ -102,16 +103,18 @@ for kind in ("guardian", "witch", "dragon"):
                 crc = struct.unpack_from(">I", png, offset + 8 + n)[0]
                 assert zlib.crc32(tag + chunk) == crc
                 if tag == b"IHDR":
-                    assert struct.unpack(">2I5B", chunk) == (96, 96, 8, 2, 0, 0, 0)
+                    assert struct.unpack(">2I5B", chunk) == (resolution, resolution, 8, 2, 0, 0, 0)
                 elif tag == b"IDAT":
                     compressed.extend(chunk)
                 offset += 12 + n
             pixels = zlib.decompress(compressed)
-            assert len(pixels) == 96 * (96 * 3 + 1)
+            assert len(pixels) == resolution * (resolution * 3 + 1)
         for mesh in model["meshes"]:
             for primitive in mesh["primitives"]:
-                if primitive["material"] < 4:
-                    attrs = primitive["attributes"]
+                attrs = primitive["attributes"]
+                mat = model["materials"][primitive["material"]]["pbrMetallicRoughness"]
+                assert model["accessors"][attrs["NORMAL"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
+                if "baseColorTexture" in mat:
                     assert model["accessors"][attrs["TEXCOORD_0"]]["count"] == model["accessors"][attrs["POSITION"]]["count"]
-        print("guardian: PBR texture payloads, UV counts and PNG checksums validated")
+        print(f"{kind}: PBR texture payloads, UV counts and PNG checksums validated")
     print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")
