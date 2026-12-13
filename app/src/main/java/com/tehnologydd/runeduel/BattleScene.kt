@@ -63,7 +63,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
     val clock=remember{mutableFloatStateOf(0f)}
     LaunchedEffect(Unit){
         val start=withFrameNanos{it}
-        while(true){withFrameNanos{clock.floatValue=((it-start)%600_000_000_000L)/1_000_000_000f}}
+        while(true){withFrameNanos{clock.floatValue=(it-start)/1_000_000_000f}}
     }
     val backdrop=remember(context,artRevision){loadArt(context,"art/arena.webp")}
     val hands=remember(context,artRevision){loadArt(context,"art/mage_foreground.png")}
@@ -91,8 +91,8 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
         val guard=enemy?.kind==EffectKind.SHIELD||(incoming?.absorbed?:0)>0
         val hit=incoming?.let{it.toEnemy&&it.shieldBefore!=null&&it.kind!=EffectKind.CONTROL&&it.amount>it.absorbed}==true
         val dead=battle.enemy.hp==0&&(current==null||lastBeat&&p>.9f)
-        val pose=RigMotion.pose(clock.floatValue,p,attack,hit,dead,guard)
-        return GuardianFrame3.create(w,h,clock.floatValue,pose.anticipation*.5f+pose.release,if(guard)defenseLift(p) else 0f,pose.recoil,dead,battle.enemyKind)
+        val pose=SpatialMotion.action(p,attack,guard,hit,SpellVisuals.CONTACT)
+        return GuardianFrame3.create(w,h,clock.floatValue,pose.attack,pose.guard,pose.hit,dead,battle.enemyKind,pose.windup)
     }
     val shape=RoundedCornerShape(14.dp)
     Box(modifier.clip(shape).background(Night).border(1.dp,Gold.copy(alpha=.35f),shape)) {
