@@ -1,8 +1,8 @@
 # Rune Duel — reusable spatial rig library
 
-Baseline: v0.8.8 (approved v0.8.7 rigs plus small guardian hammer-arm clearance adjustment).
+Baseline: v0.8.9 (approved v0.8.7 rigs plus small guardian hammer-arm clearance adjustment).
 The original v0.8.7 source is pinned at commit c1ed949d4384041b9fe166726ddb86835c0c56fa.
-Branch `rig-baseline-v0.8.8` is the frozen source baseline before final art.
+Branch `rig-baseline-v0.8.9` is the frozen source baseline before final art.
 
 ## Templates
 
