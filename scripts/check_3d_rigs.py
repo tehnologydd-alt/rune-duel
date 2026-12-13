@@ -86,6 +86,7 @@ for kind in ("guardian", "witch", "dragon"):
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
     generator = model["asset"].get("generator", "")
+    sculpted = kind == "dragon" and model["asset"].get("extras", {}).get("dragonSculptPass") == 1
     final_materials = generator == f"Rune Duel {kind} material pass 3"
     refined = final_materials or generator == f"Rune Duel {kind} material pass 2"
     if refined or generator == f"Rune Duel {kind} art pass 1":
@@ -149,7 +150,7 @@ for kind in ("guardian", "witch", "dragon"):
             for view in model["bufferViews"]:
                 assert view.get("byteOffset", 0) % 4 == 0
                 assert view.get("byteOffset", 0) + view["byteLength"] <= binary_length
-            assert len(nodes) == {"guardian": 88, "witch": 106, "dragon": 226}[kind]
+            assert len(nodes) == (240 if sculpted else {"guardian": 88, "witch": 106, "dragon": 226}[kind])
             print(f"{kind}: refined 256px PBR maps, unchanged node budget")
         if kind == "dragon":
             for mat in model["materials"]:
@@ -164,7 +165,16 @@ for kind in ("guardian", "witch", "dragon"):
                 for primitive in model["meshes"][node["mesh"]]["primitives"]
             )
             assert triangles < 180_000, triangles
-            assert len(nodes) == 226
+            assert len(nodes) == (240 if sculpted else 226)
+            if sculpted:
+                for name in ("Skull", "Muzzle", "Jawbone", "Chest"):
+                    assert model["meshes"][nodes[names[name]]["mesh"]]["name"] in ("Angular skull", "Tapered upper jaw", "Armored lower jaw", "Armored chest")
+                for side in (-1, 1):
+                    for k in range(3):
+                        for prefix in ("Chest armor", "Chest ember"):
+                            assert parents[names[f"{prefix} {side} {k}"]] == names["RDJ_Body"]
+                for i in (14,15,16,17):
+                    assert model["meshes"][i]["name"].startswith("Scalloped wing membrane")
             print(f"dragon: {triangles} instanced triangles, normal maps and mobile budget validated")
         print(f"{kind}: PBR texture payloads, UV counts and PNG checksums validated")
     print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")

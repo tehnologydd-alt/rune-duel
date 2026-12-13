@@ -74,10 +74,10 @@ internal object DragonGait {
             bones[id+"Paw"]=Bone3(foot,SpatialMotion.footPitch(swing).yaw(footYaw),footYaw)
         }
         val n0=body.local(V3(0f,.18f,.71f))
-        val nDir=V3(.07f*sin(t*1.25f),.77f-.22f*a,.54f+.32f*a-.14f*r).unit()
+        val nDir=V3(.07f*sin(t*1.25f),.67f-.19f*a,.66f+.25f*a-.14f*r).unit()
         val n1=n0+nDir*.48f
         bones["NeckBase"]=Bone3(n0,nDir,90f)
-        val topDir=V3(.05f*sin(t*1.4f+.6f),.82f-.38f*a,.44f+.43f*a-.15f*r).unit()
+        val topDir=V3(.05f*sin(t*1.4f+.6f),.72f-.32f*a,.57f+.38f*a-.15f*r).unit()
         val n2=n1+topDir*.46f
         bones["NeckTop"]=Bone3(n1,topDir,90f)
         val head=Bone3(n2,V3(.03f*sin(t*1.45f),-1f,-.20f*a+.12f*r),-yaw*.36f)
@@ -88,11 +88,11 @@ internal object DragonGait {
             val id=if(side<0f)"L" else "R"
             val start=body.local(V3(side*.33f,.29f,.20f))
             val flap=.065f*sin(t*1.65f+side*.16f)+.23f*a-.19f*g+side*v.x*.12f
-            val direction=V3(side*.86f,.44f+flap,-.20f).unit()
+            val direction=V3(side*.79f,.58f+flap,-.20f).unit()
             val wing=Bone3(start,direction)
             bones[id+"Wing"]=wing
             val end=wing.local(V3(0f,-1.04f,0f))
-            val outer=V3(side*.91f,.18f+flap*.8f,-.30f-.24f*g).unit()
+            val outer=V3(side*.85f,.33f+flap*.8f,-.30f-.24f*g).unit()
             bones[id+"WingTip"]=Bone3(end,outer)
         }
         var tail=body.local(V3(0f,.01f,-.79f))

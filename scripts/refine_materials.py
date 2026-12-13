@@ -1,6 +1,7 @@
 """Reproducible final materials; never modify the source assets."""
 import argparse, base64, json, shutil, struct, zlib
 from pathlib import Path
+from sculpt_dragon import sculpt_dragon
 
 CONFIG = {
  "guardian":{"Slate":(0,1,.95,.78),"Granite":(0,1,.98,.8),"Dark Iron":(.8,.85,.68,.58),"Bronze":(.92,.86,.6,.5)},
@@ -117,5 +118,7 @@ def main():
     shutil.copytree(src,dst)
     for kind in CONFIG:
         path=Path("models")/f"{kind}_prototype.glb.b64"
-        (dst/path).write_text(refine((src/path).read_text(),kind),encoding="ascii")
+        result=refine((src/path).read_text(),kind)
+        if kind=="dragon": result=sculpt_dragon(result)
+        (dst/path).write_text(result,encoding="ascii")
 if __name__=="__main__": main()
