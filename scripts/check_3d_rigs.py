@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import struct
 from pathlib import Path
 
@@ -42,11 +43,23 @@ for kind in ("guardian", "witch", "dragon"):
         shaft = "HammerShaft" if kind == "guardian" else "Staff shaft"
         assert parents[names[grip]] == names["RDJ_LHand"]
         assert parents[names[shaft]] == names[grip]
+        socket = nodes[names[grip]]
+        assert socket["translation"] == [0, -.075, .065]
+        angle = math.radians(65 if kind == "guardian" else 8)
+        assert abs(socket["rotation"][2] - math.sin(angle / 2)) < .00001
+        assert abs(socket["rotation"][3] - math.cos(angle / 2)) < .00001
+        for i in range(4):
+            finger = f"Hammer grip finger {i}" if kind == "guardian" else f"LFinger{i}"
+            assert parents[names[finger]] == names[grip]
+        tip = nodes[names["HammerInlay" if kind == "guardian" else "Ice crystal"]]["translation"]
+        expected_tip = [0, .56, .17] if kind == "guardian" else [0, .825, 0]
+        assert all(abs(x-y)<.00001 for x,y in zip(tip,expected_tip))
         assert abs(nodes[names[shaft]]["translation"][0]) < .001
         assert abs(nodes[names[shaft]]["translation"][2]) < .001
     else:
         chain("Body", "NeckBase", "NeckTop", "Head", "Jaw")
         chain("Body", "Tail1", "Tail2", "Tail3", "Tail4")
+        assert parents[names["Tail pointed tip"]] == names["RDJ_Tail4"]
         for side in "LR":
             chain("Body", side + "Wing", side + "WingTip")
             for joint in (side+"Wing", side+"WingTip"):
