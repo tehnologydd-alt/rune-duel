@@ -29,7 +29,7 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
     fun rootMatrix():FloatArray=Bone3(origin+pose.travel,heading=pose.yaw).matrix()
     companion object {
         const val FOV=40.0
-        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,kind:EnemyKind=EnemyKind.GUARDIAN):GuardianFrame3{
+        fun create(w:Float,h:Float,time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean,kind:EnemyKind=EnemyKind.GUARDIAN,windup:Float=0f):GuardianFrame3{
             val focal=h*.5f/tan((FOV*.5*PI/180).toFloat())
             val feet=ArenaPerspective.enemyFeet(w,h,kind)
             val desired=ArenaPerspective.enemyHeight(w,h,kind).coerceAtLeast(1f)
@@ -39,7 +39,7 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
                 max(focal*modelHeight/bounds.height.coerceAtLeast(1f),focal*DragonGait.WIDTH/bounds.width.coerceAtLeast(1f))+.45f
             }else focal*modelHeight/desired
             val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
-            val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead)}
+            val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead,windup)}
             return GuardianFrame3(pose,origin,focal,w,h,modelHeight)
         }
     }
