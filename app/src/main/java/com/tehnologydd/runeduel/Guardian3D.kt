@@ -128,13 +128,13 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val names=when(kind){
             EnemyKind.DRAGON->DragonGait.jointNames
             EnemyKind.WITCH->WitchFlight.jointNames
-            EnemyKind.GUARDIAN->listOf("Torso","Head","LThigh","LShin","LFoot","RThigh","RShin","RFoot","LUpperArm","LForearm","RUpperArm","RForearm")
+            EnemyKind.GUARDIAN->GuardianGait.jointNames
         }
         for(name in names){
-            val nodeName=if(name=="Head"&&kind!=EnemyKind.DRAGON)"NeckHeadJoint" else name
+            val nodeName=SpatialHierarchy.nodeName(name)
             val entity=model.getFirstEntityByName(nodeName)
             require(entity!=0){"Missing bone: $nodeName"}
-            joints[name]=tm.getInstance(entity)
+            joints[name]=tm.getInstance(entity).also{require(it!=0){"Missing transform: $nodeName"}}
         }
         val ui=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         helper=ui
@@ -152,15 +152,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
                 val state=frame(width.toFloat(),height.toFloat())
                 val tm=e.transformManager
                 tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
-                state.pose.bones.forEach{(name,bone)->
-                    joints[name]?.let{joint->
-                        val transform=if(name=="Head"&&kind!=EnemyKind.DRAGON){
-                            val parent=state.pose.bones.getValue("Torso")
-                            val socket=if(kind==EnemyKind.GUARDIAN)GuardianGait.HEAD_SOCKET else WitchFlight.HEAD_SOCKET
-                            bone.attachedMatrix(parent,socket)
-                        }else bone.matrix()
-                        tm.setTransform(joint,transform)
-                    }
+                SpatialHierarchy.transforms(kind,state.pose).forEach{(name,transform)->
+                    tm.setTransform(joints.getValue(name),transform)
                 }
                 if(r.beginFrame(swap,frameTimeNanos)){
                     r.render(v);r.endFrame()
