@@ -6,20 +6,24 @@ import kotlin.math.*
  * limbs and clothing follow connected anchors in the torso coordinate frame. */
 internal object WitchFlight {
     const val HEIGHT=2.55f
+    val HEAD_SOCKET=V3(0f,.65f,0f)
+    private fun path(t:Float)=V3(.73f*sin(t*.69f)+.12f*sin(t*1.63f),.13f+.10f*sin(t*1.55f),.32f*sin(t*.57f+.5f))
     val jointNames=listOf("Torso","Head","LUpperArm","LForearm","LHand","RUpperArm","RForearm","RHand","SkirtUpper","SkirtLower","Cape")
     fun sample(time:Float,attack:Float,guard:Float,hit:Float,dead:Boolean):GuardianPose3{
         val t=if(dead)0f else time
         val a=attack.coerceIn(0f,1f);val g=guard.coerceIn(0f,1f);val r=hit.coerceIn(0f,1f)
-        val travel=V3(.73f*sin(t*.69f)+.12f*sin(t*1.63f),
-            if(dead)-.28f else .13f+.10f*sin(t*1.55f),.32f*sin(t*.57f+.5f)-r*.16f)
-        val yaw=19f*sin(t*.69f+1.1f)
-        val torso=Bone3(V3(0f,1.20f,0f),V3(.055f*cos(t*.69f),-1f,.10f*r-.055f*a),-yaw*.12f)
+        val base=path(t)
+        val travel=if(dead)V3(base.x,-.28f,base.z) else base+V3(0f,.035f*a,-r*.16f)
+        val velocity=if(dead)V3(0f,0f,0f) else SpatialMotion.velocity(t,::path)
+        val yaw=(velocity.x*28f+velocity.z*16f).coerceIn(-28f,28f)
+        val v=velocity.yaw(-yaw)
+        val torso=Bone3(V3(0f,1.20f,0f),V3(-v.x*.19f,-1f,-v.z*.12f+.14f*r-.055f*a),-yaw*.12f)
         val bones=linkedMapOf("Torso" to torso)
-        bones["Head"]=Bone3(torso.local(V3(0f,.70f,0f)),V3(.025f*sin(t*1.25f),-1f,.09f*r),-yaw*.40f)
-        val skirt=Bone3(torso.local(V3(0f,.02f,0f)),V3(.085f*sin(t*1.15f-.7f),-1f,.05f*cos(t*.8f)),5f*sin(t*.8f))
+        bones["Head"]=Bone3(torso.local(HEAD_SOCKET),V3(torso.down.x*.7f+.015f*sin(t*1.25f),-1f,torso.down.z*.7f+.03f*r),torso.heading-yaw*.30f)
+        val skirt=Bone3(torso.local(V3(0f,.02f,0f)),V3(-SpatialMotion.velocity(t-.18f,::path).yaw(-yaw).x*.22f,-1f,-v.z*.16f+.025f*cos(t*.8f)),5f*sin(t*.8f))
         bones["SkirtUpper"]=skirt
-        bones["SkirtLower"]=Bone3(skirt.local(V3(0f,-.56f,0f)),V3(.12f*sin(t*1.15f-1.2f),-1f,.085f*cos(t*.8f-.5f)),7f*sin(t*.8f-.4f))
-        bones["Cape"]=Bone3(torso.local(V3(0f,.48f,-.15f)),V3(.085f*sin(t*1.4f),-1f,-.20f-.07f*cos(t*1.5f)),-yaw*.22f)
+        bones["SkirtLower"]=Bone3(skirt.local(V3(0f,-.56f,0f)),V3(-SpatialMotion.velocity(t-.32f,::path).yaw(-yaw).x*.32f,-1f,-v.z*.22f+.035f*cos(t*.8f-.5f)),7f*sin(t*.8f-.4f))
+        bones["Cape"]=Bone3(torso.local(V3(0f,.48f,-.15f)),V3(-v.x*.20f,-1f,-.20f-v.z*.23f-.035f*cos(t*1.5f)),-yaw*.22f)
         var cast=V3(0f,0f,0f);var ward=cast
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
