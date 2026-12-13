@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p dist/rig-library/models dist/rig-library/source
           cp app/build/rig-library/*.gltf dist/rig-library/
-          cp app/src/main/assets/models/*_prototype.glb.b64 dist/rig-library/models/
+          cp app/build/generated/finalAssets/models/*_prototype.glb.b64 dist/rig-library/models/
           for f in GuardianGait WitchFlight DragonGait SpatialHierarchy SpatialMotion WeaponGrip3; do
             cp "app/src/main/java/com/tehnologydd/runeduel/$f.kt" dist/rig-library/source/
           done

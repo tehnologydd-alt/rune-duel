@@ -3,6 +3,22 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val finalAssets = layout.buildDirectory.dir("generated/finalAssets")
+val prepareFinalAssets by tasks.registering(Exec::class) {
+    val original = layout.projectDirectory.dir("src/main/assets")
+    val generator = rootProject.file("scripts/refine_materials.py")
+    val checker = rootProject.file("scripts/check_3d_rigs.py")
+    inputs.dir(original)
+    inputs.files(generator, checker)
+    outputs.dir(finalAssets)
+    val python = providers.environmentVariable("PYTHON").orElse(if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3").get()
+    commandLine(python, generator.absolutePath, "--source", original.asFile.absolutePath, "--output", finalAssets.get().asFile.absolutePath)
+    doLast {
+        project.exec {
+            commandLine(python, checker.absolutePath, finalAssets.get().dir("models").asFile.absolutePath)
+        }
+    }
+}
 android {
     namespace = "com.tehnologydd.runeduel"
     compileSdk = 35
@@ -10,8 +26,8 @@ android {
         applicationId = "com.tehnologydd.runeduel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "0.9.7"
+        versionCode = 53
+        versionName = "0.9.8"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,7 +35,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    sourceSets.getByName("main").assets.setSrcDirs(listOf(finalAssets.get().asFile))
 }
+tasks.named("preBuild").configure { dependsOn(prepareFinalAssets) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(prepareFinalAssets) }
 dependencies {
     implementation("com.google.android.filament:filament-android:1.68.2")
     implementation("com.google.android.filament:gltfio-android:1.68.2")

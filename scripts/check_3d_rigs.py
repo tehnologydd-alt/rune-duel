@@ -2,10 +2,11 @@ import base64
 import json
 import math
 import struct
+import sys
 import zlib
 from pathlib import Path
 
-ROOT = Path("app/src/main/assets/models")
+ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("app/src/main/assets/models")
 for kind in ("guardian", "witch", "dragon"):
     data = base64.b64decode((ROOT / f"{kind}_prototype.glb.b64").read_text())
     magic, version, length, size, tag = struct.unpack_from("<5I", data)
@@ -85,9 +86,12 @@ for kind in ("guardian", "witch", "dragon"):
         assert parents[names["RDJ_"+child]] == names["RDJ_"+parent], (kind, child, parent)
     assert len([name for name in names if name.startswith("RDJ_")]) == {"guardian":14,"witch":11,"dragon":25}[kind]
     generator = model["asset"].get("generator", "")
-    refined = generator == f"Rune Duel {kind} material pass 2"
+    final_materials = generator == f"Rune Duel {kind} material pass 3"
+    refined = final_materials or generator == f"Rune Duel {kind} material pass 2"
     if refined or generator == f"Rune Duel {kind} art pass 1":
         texture_count, resolution = ({"guardian": 9, "witch": 17, "dragon": 12}[kind], 256) if refined else ((7, 96) if kind == "guardian" else (8, 128))
+        if final_materials:
+            texture_count += {"guardian": 3, "witch": 5, "dragon": 4}[kind]
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
@@ -98,6 +102,8 @@ for kind in ("guardian", "witch", "dragon"):
             start = view["byteOffset"]
             png = binary[start:start + view["byteLength"]]
             assert png[:8] == b"\x89PNG\r\n\x1a\n"
+            cavity = final_materials and image.get("name", "").endswith("micro cavity AO")
+            image_resolution, channels = (128, 1) if cavity else (resolution, 3)
             offset, compressed = 8, bytearray()
             while offset < len(png):
                 n, tag = struct.unpack_from(">I4s", png, offset)
@@ -105,12 +111,16 @@ for kind in ("guardian", "witch", "dragon"):
                 crc = struct.unpack_from(">I", png, offset + 8 + n)[0]
                 assert zlib.crc32(tag + chunk) == crc
                 if tag == b"IHDR":
-                    assert struct.unpack(">2I5B", chunk) == (resolution, resolution, 8, 2, 0, 0, 0)
+                    assert struct.unpack(">2I5B", chunk) == (image_resolution, image_resolution, 8, 0 if cavity else 2, 0, 0, 0)
                 elif tag == b"IDAT":
                     compressed.extend(chunk)
                 offset += 12 + n
             pixels = zlib.decompress(compressed)
-            assert len(pixels) == resolution * (resolution * 3 + 1)
+            assert len(pixels) == image_resolution * (image_resolution * channels + 1)
+            if cavity:
+                assert all(pixels[y*129] == 0 for y in range(128))
+                values = [v for i,v in enumerate(pixels) if i%129]
+                assert 155 <= min(values) < max(values) <= 255
         for mesh in model["meshes"]:
             for primitive in mesh["primitives"]:
                 attrs = primitive["attributes"]
@@ -129,6 +139,13 @@ for kind in ("guardian", "witch", "dragon"):
                     assert 0 <= mat["normalTexture"]["index"] < texture_count
                     assert "baseColorTexture" in pbr and "metallicRoughnessTexture" in pbr
                     assert 0 < mat["normalTexture"].get("scale", 1) <= 1
+            if final_materials:
+                for mat in model["materials"]:
+                    if "normalTexture" in mat:
+                        ao = mat["occlusionTexture"]
+                        assert 0 <= ao["index"] < texture_count and 0 < ao["strength"] <= 1
+                        assert model["images"][model["textures"][ao["index"]]["source"]]["name"].endswith("micro cavity AO")
+                assert sum("occlusionTexture" in m for m in model["materials"]) == {"guardian": 4, "witch": 8, "dragon": 8}[kind]
             for view in model["bufferViews"]:
                 assert view.get("byteOffset", 0) % 4 == 0
                 assert view.get("byteOffset", 0) + view["byteLength"] <= binary_length
