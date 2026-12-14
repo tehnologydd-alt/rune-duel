@@ -164,7 +164,9 @@ for kind in ("guardian", "witch", "dragon"):
                     assert model["asset"]["extras"]["witchHeadScale"]==.72
                     face=nodes[names["Face"]]
                     hood=nodes[names["Open hood"]]
-                    assert all(abs(a-b)<1e-6 for a,b in zip(face["scale"],[.32*.88*.94*.72,.43*.91*1.01*.72,.28*.91*.91*.72]))
+                    factor=model["asset"]["extras"].get("witchFaceFactor",1)
+                    depth=.92 if factor==.85 else 1
+                    assert all(abs(a-b)<1e-6 for a,b in zip(face["scale"],[.32*.88*.94*.72*factor,.43*.91*1.01*.72*factor,.28*.91*.91*.72*depth]))
                     if model["asset"]["extras"].get("witchHoodPreserved"):
                         assert all(abs(a-b)<1e-6 for a,b in zip(hood["scale"],[.88*1.12,.91*1.04,.91*1.06]))
                     else:
@@ -172,11 +174,25 @@ for kind in ("guardian", "witch", "dragon"):
                 if model["asset"]["extras"].get("witchHoodShape"):
                     hood=nodes[names["Open hood"]]
                     mesh=model["meshes"][hood["mesh"]]
-                    assert mesh["name"]=="Witch fitted pointed fabric hood"
                     p=mesh["primitives"][0]
                     a=model["accessors"][p["attributes"]["POSITION"]]
-                    assert .32<a["max"][1]<.35
-                    assert a["max"][0]-a["min"][0]<.50
+                    if model["asset"]["extras"]["witchHoodShape"]==2:
+                        assert mesh["name"]=="Witch open swept fabric hood"
+                        assert .50<a["max"][1]<.53
+                        assert a["min"][1]<-.08
+                        assert a["max"][0]-a["min"][0]>.49
+                        assert model["asset"]["extras"]["witchFaceFactor"]==.85
+                        assert model["asset"]["extras"]["witchExposedHair"]
+                        for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
+                            lock=nodes[names[name]]
+                            assert lock["translation"]==[sign*.111,.045,.100]
+                            assert lock["scale"]==[.070,.302,.076]
+                            assert abs(lock["translation"][0])-lock["scale"][0]/2 < face["scale"][0]/2
+                            assert lock["translation"][2]+lock["scale"][2]/2 > face["translation"][2]+face["scale"][2]/2
+                    else:
+                        assert mesh["name"]=="Witch fitted pointed fabric hood"
+                        assert .32<a["max"][1]<.35
+                        assert a["max"][0]-a["min"][0]<.50
                 if model["asset"]["extras"].get("witchStraightArms"):
                     for side in "LR":
                         for part in ("Sleeve","Elbow","Forearm sleeve","Cuff","Palm"):

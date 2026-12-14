@@ -75,22 +75,41 @@ def sculpt_witch(encoded):
         x,y,z=node.get("translation",[0,0,0])
         node["translation"]=[x*head_factor,neck_pivot+(y-neck_pivot)*head_factor,z*head_factor]
     assert all(names[name]==before for name,before in hood_before.items())
+    # Keep the v0.10.14 cranial scale, but reduce the facial oval separately.
+    # Preserve its chin height and shift the visible face slightly behind the locks.
+    face_factor=.85
+    scale("Face",face_factor,face_factor,.92)
+    face=names["Face"]
+    x,y,z=face["translation"]
+    face["translation"]=[x,y-(.43*.91*1.01*head_factor)*(1-face_factor)*.5,z-.008]
+    # Separate hair from head scaling: expose the two long original-art locks
+    # in front of the hood rim, without enlarging the facial oval.
+    for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
+        node=names[name]
+        node["translation"]=[sign*.111,.045,.100]
+        node["scale"]=[.070,.302,.076]
+    names["Hair back"]["translation"]=[0,.125,-.028]
+    names["Hair back"]["scale"]=[.235,.329,.155]
     # Original artwork hood_01/02: a close crown, a pointed embroidered brow,
     # and flared fabric at the shoulders. Re-shape the actual cloth, not the
     # head or the animated joint. Move the existing border with the cloth.
     hood_node=names["Open hood"]
     hs=hood_node["scale"]
     def hood_shape(x,y,z):
-        # Crown height is compressed, and the bottom stays flared.
+        # Keep a tall fabric crown, swept backwards at the tip. Open the
+        # rim laterally and roll it behind the hair; do not shrink the hood.
         k=max(0,min(1,(y+.09)/.64))
-        width=.83-.16*math.sin(math.pi*k)
-        height=-.09+.43*k
-        # Pull the forward brow down toward the center into a pointed visor.
         front=max(0,min(1,z/.15))
-        center=math.exp(-(x/.13)**2)
-        brow=math.exp(-((y-.40)/.13)**2)
-        height-=.055*front*center*brow
-        return (x*width,height,z*(.83+.07*(1-k)))
+        side=min(1,abs(x)/.16)
+        width=.86+.11*front*side-.08*k*k
+        height=-.09+.60*k
+        # Raised arch above the forehead, flowing down at the temples.
+        arch=.044*front*math.exp(-(x/.145)**2)*math.exp(-((y-.40)/.16)**2)
+        height+=arch
+        # Only the side rim retreats; the central embroidered crest stays
+        # above the forehead, and the lower fabric flares toward shoulders.
+        depth=z-.060*front*side-.085*k*k
+        return (x*width,height,depth)
     def hood_point(x,y,z):
         p=hood_shape(x/hs[0],y/hs[1],z/hs[2])
         return [p[i]*hs[i] for i in range(3)]
@@ -136,10 +155,10 @@ def sculpt_witch(encoded):
             q=[sum(n[j]*cof[j][i] for j in range(3)) for i in range(3)]
             length=math.sqrt(sum(x*x for x in q))
             new_norm.append(tuple(x/length for x in q) if length>1e-9 else n)
-        assert max(p[1] for p in new_pos)<=.341
+        assert .50<=max(p[1] for p in new_pos)<=.53
         attrs["POSITION"]=write(new_pos,True)
         attrs["NORMAL"]=write(new_norm)
-        mesh["name"]="Witch fitted pointed fabric hood"
+        mesh["name"]="Witch open swept fabric hood"
         hood_node["mesh"]=len(m["meshes"]);m["meshes"].append(mesh)
     sculpt_hood()
 
@@ -325,7 +344,9 @@ def sculpt_witch(encoded):
     m["asset"]["extras"]["witchHeadScale"]=head_factor
     m["asset"]["extras"]["witchStraightArms"]=1
     m["asset"]["extras"]["witchHoodPreserved"]=True  # original node scale, sculpted mesh
-    m["asset"]["extras"]["witchHoodShape"]=1
+    m["asset"]["extras"]["witchHoodShape"]=2
+    m["asset"]["extras"]["witchFaceFactor"]=face_factor
+    m["asset"]["extras"]["witchExposedHair"]=True
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
