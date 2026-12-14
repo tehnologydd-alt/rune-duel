@@ -16,7 +16,7 @@ internal data class V3(val x:Float,val y:Float,val z:Float){
         return V3(x*cos(r)+z*sin(r),y,-x*sin(r)+z*cos(r))
     }
 }
-internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=0f){
+internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=0f,val hingeAxis:V3?=null){
     /** Column-major transform, local -Y follows the bone. */
     fun local(v:V3):V3{
         val m=matrix()
@@ -38,7 +38,11 @@ internal data class Bone3(val at:V3,val down:V3=V3(0f,-1f,0f),val heading:Float=
         val y=down.unit()*-1f
         val forward=V3(0f,0f,1f).yaw(heading)
         val side=y.cross(forward)
-        val x=if(side.length()<.001f)y.cross(V3(1f,0f,0f)).unit() else side.unit()
+        // Wing joints can specify a common hinge axis; other bones retain
+        // their existing heading-based orthonormal frame.
+        val projected=hingeAxis?.let{it-y*it.dot(y)}
+        val x=if(projected!=null&&projected.length()>.001f)projected.unit()
+            else if(side.length()<.001f)y.cross(V3(1f,0f,0f)).unit() else side.unit()
         val z=x.cross(y).unit()
         return floatArrayOf(x.x,x.y,x.z,0f,y.x,y.y,y.z,0f,z.x,z.y,z.z,0f,at.x,at.y,at.z,1f)
     }

@@ -178,33 +178,47 @@ def sculpt_dragon(encoded):
             change(leg+" shin scute "+str(k),translation=[0,-.08-.13*k,.114],scale=[.17,.095,.068])
     model["asset"].setdefault("extras",{})["dragonAnatomicalProfiles"]=1
 
-    # The original wing spars and joint boundary points remain. Scallop only
-    # free trailing edges; build curved surfaces with a fixed bounded grid.
+    # Larger rounded, cambered wing panels. The inner and outer panels share
+    # an identical .92-unit straight hinge edge, allowing the outer panel
+    # to fold around that edge without tearing the membrane.
     for index in (14,15,16,17):
         inner=index in (14,16)
-        tips=[(0,-1.04,0),(0,-1.04,-.62),(0,-.51,-.83),(0,-.12,-.59)] if inner else [(0,-1.12,-.08),(0,-.83,-.58),(0,-.4,-.75),(0,0,-.62)]
+        tips=[(0,-1.04,0),(0,-1.04,-.92),(0,-.59,-1.10),(0,-.16,-.85)] if inner else [
+            (0,-1.42,-.06),(0,-1.22,-.55),(0,-.68,-.99),(0,0,-.92)]
+        prefix=("L" if index<16 else "R")+("Inner" if inner else "Outer")
+        # Refit the four existing spars to the new outline, including the
+        # thicker main leading edge. No new rig nodes or changed joint pivots.
+        for k,(_,y,z) in enumerate(tips):
+            length=math.hypot(y,z)
+            angle=math.atan2(z,y)
+            diameter=(.15 if inner else .115) if k==0 else (.062 if inner else .052)
+            change(prefix+" wing spar"+str(k),translation=[0,y*.5,z*.5],
+                   scale=[diameter,length,diameter],rotation=[math.sin(angle/2),0,0,math.cos(angle/2)])
         tris=[]
-        N=10
+        N=14
         for panel,(a,b) in enumerate(zip(tips,tips[1:])):
             def point(i,j):
                 u,v=i/N,j/N
                 f=u+v
-                if f==0: return (0,0,0)
+                if f==0:return (0,0,0)
                 t=v/f
-                curve=0 if inner and panel==0 else .20*math.sin(math.pi*t)
-                # Concave scallop between bone tips, preserving the tips themselves.
-                y=(a[1]*(1-t)+b[1]*t)*f*(1-curve*f)
-                z=(a[2]*(1-t)+b[2]*t)*f*(1-curve*f)
-                x=.09*math.sin(math.pi*t)*math.sin(math.pi*f)
+                hinge=inner and panel==0
+                # Rounded leading contour and shallow organic scallops.
+                # The shared hinge stays exactly straight; radial edges
+                # stay coincident with the spars.
+                curve=0 if hinge else (.105 if not inner and panel==0 else -.075)*math.sin(math.pi*t)
+                y=(a[1]*(1-t)+b[1]*t)*f*(1+curve*f)
+                z=(a[2]*(1-t)+b[2]*t)*f*(1+curve*f)
+                x=(0 if hinge else .105)*math.sin(math.pi*t)*math.sin(math.pi*f)
                 return (x,y,z)
-            def tri(a,b,c):
-                pts=[point(*i) for i in (a,b,c)]
-                tris.append((pts,[(p[2]+1,p[1]+1.15) for p in pts]))
+            # Keep the same non-indexed mesh contract for artwork baking.
             for i in range(N):
                 for j in range(N-i):
-                    tri((i,j),(i+1,j),(i,j+1))
-                    if i+j<N-1: tri((i+1,j),(i+1,j+1),(i,j+1))
+                    for ids in [((i,j),(i+1,j),(i,j+1))]+([((i+1,j),(i+1,j+1),(i,j+1))] if i+j<N-1 else []):
+                        pts=[point(*ij) for ij in ids]
+                        tris.append((pts,[((p[2]+1.2)/1.2,(p[1]+1.5)/1.5) for p in pts]))
         mesh("Scalloped wing membrane "+str(index),3,tris,replace=index)
+    model["asset"].setdefault("extras",{})["dragonFoldingWings"]=1
     # Keep existing maps; retint only dragon materials to a volcanic palette.
     colors={"Deep scales":[.24,.075,.075,1],"Crimson scales":[.47,.15,.16,1],"Belly plates":[.62,.23,.19,1],
             "Wing membrane":[.58,.12,.15,1],"Wing veins":[.28,.08,.085,1],"Ridge":[.34,.11,.12,1],

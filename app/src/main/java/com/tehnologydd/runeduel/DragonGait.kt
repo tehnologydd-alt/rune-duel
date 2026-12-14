@@ -7,6 +7,9 @@ import kotlin.math.*
 internal object DragonGait {
     const val HEIGHT=2.42f
     const val WIDTH=4.65f
+    const val OPEN_WING_WIDTH=5.8f
+    const val WING_HINGE_CHORD=.92f
+    const val WING_TIP_LENGTH=1.42f
     const val CYCLE=3.2f
     const val TAIL_PERIOD=9f
     const val TAIL_CONTACT=.68f
@@ -88,13 +91,25 @@ internal object DragonGait {
         for(side in listOf(-1f,1f)){
             val id=if(side<0f)"L" else "R"
             val start=body.local(V3(side*.33f,.29f,.20f))
-            val flap=.38f*g
-            val direction=V3(side*.79f,.58f+flap,-.20f).unit()
-            val wing=Bone3(start,direction)
+            // Normal: elbow held high and swept backward along the body.
+            // Guard: lift the shoulder and spread the entire wing outward.
+            val open=if(dead)0f else g
+            val folded=V3(side*.16f,.32f,-.935f).unit()
+            val raised=V3(side*.82f,.565f,-.08f).unit()
+            val direction=SpatialMotion.mix(folded,raised,open).unit()
+            // The membrane lies in local XY after the existing +/-90 degree
+            // cosmetic rotation. Its seam is local X, common to both bones.
+            val chord=V3(side*.18f,-1f,-.08f)
+            val axis=(chord-direction*chord.dot(direction)).unit()*-side
+            val wing=Bone3(start,direction,hingeAxis=axis)
             bones[id+"Wing"]=wing
             val end=wing.local(V3(0f,-1.04f,0f))
-            val outer=V3(side*.85f,.33f+flap*.75f,-.30f-.10f*g).unit()
-            bones[id+"WingTip"]=Bone3(end,outer)
+            val normal=(wing.local(V3(0f,0f,1f))-start).unit()
+            // Fold the outer segment back toward the shoulder around the
+            // shared hinge; fully open with a slight backward sweep.
+            val angle=(148f*(1f-open)-8f*open)*PI.toFloat()/180f
+            val outer=(direction*cos(angle)+normal*sin(angle)).unit()
+            bones[id+"WingTip"]=Bone3(end,outer,hingeAxis=axis)
         }
         var tail=body.local(V3(0f,.01f,-.79f))
         val phase=(t%TAIL_PERIOD)/TAIL_PERIOD

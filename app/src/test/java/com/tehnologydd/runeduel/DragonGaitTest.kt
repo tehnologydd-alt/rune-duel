@@ -61,6 +61,28 @@ class DragonGaitTest {
         assertTrue(heights.max()>.70f)
         assertTrue(heights.min()<.10f)
     }
+    @Test fun wingsFoldAndRaiseWithContinuousHinge(){
+        val closed=DragonGait.sample(10f,0f,0f,0f,false)
+        val raised=DragonGait.sample(10f,0f,1f,0f,false)
+        for((id,side) in listOf("L" to -1f,"R" to 1f)){
+            val a=closed.bones.getValue(id+"WingTip")
+            val z=raised.bones.getValue(id+"WingTip")
+            val restTip=a.local(V3(0f,-DragonGait.WING_TIP_LENGTH,0f))
+            val openTip=z.local(V3(0f,-DragonGait.WING_TIP_LENGTH,0f))
+            assertTrue(openTip.x*side-restTip.x*side>1f)
+            assertTrue(openTip.y-restTip.y>.6f)
+            for(i in 0..100){
+                val pose=DragonGait.sample(10f,0f,i/100f,0f,false)
+                val inner=pose.bones.getValue(id+"Wing")
+                val outer=pose.bones.getValue(id+"WingTip")
+                val chord=-side*DragonGait.WING_HINGE_CHORD
+                val edgeA=inner.local(V3(chord,-1.04f,0f))
+                val edgeB=outer.local(V3(chord,0f,0f))
+                assertTrue("Wing seam at $id $i",(edgeA-edgeB).length()<.0001f)
+                assertTrue(inner.matrix().all{it.isFinite()}&&outer.matrix().all{it.isFinite()})
+            }
+        }
+    }
     @Test fun finiteApproachEndsInPlantedIdle(){
         val first=DragonGait.sample(0f,0f,0f,0f,false)
         val last=DragonGait.sample(10f,0f,0f,0f,false)

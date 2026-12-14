@@ -370,6 +370,20 @@ for kind in ("guardian", "witch", "dragon"):
                             assert parents[names[f"{prefix} {side} {k}"]] == names["RDJ_Body"]
                 for i in (14,15,16,17):
                     assert model["meshes"][i]["name"].startswith("Scalloped wing membrane")
+                    if model["asset"].get("extras",{}).get("dragonFoldingWings"):
+                        p=model["meshes"][i]["primitives"][0]
+                        a=model["accessors"][p["attributes"]["POSITION"]]
+                        assert a["min"][2]<-.90 and a["max"][0]>.05
+                        assert a["count"]>=1500
+                        if i in (15,17):assert a["min"][1]<-1.40
+                        else:assert a["min"][1]<=-1.03
+                if model["asset"].get("extras",{}).get("dragonFoldingWings"):
+                    for side in "LR":
+                        for section in ("Inner","Outer"):
+                            for k in range(4):
+                                node=nodes[names[side+section+" wing spar"+str(k)]]
+                                x,y,z=node["translation"]
+                                assert abs(node["scale"][1]-2*math.hypot(y,z))<1e-6
             print(f"dragon: {triangles} instanced triangles, normal maps and mobile budget validated")
         print(f"{kind}: PBR texture payloads, UV counts and PNG checksums validated")
     print(f"{kind}: {len(nodes)} nodes, hierarchy and grips validated")
