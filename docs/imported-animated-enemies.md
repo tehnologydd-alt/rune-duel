@@ -1,10 +1,5 @@
-# Imported animated enemies (staging)
+# Imported animated enemies
 
-The renderer supports optional native glTF skins with embedded clips. Add the two binary files generated from the supplied AI models at:
+The imported assets are activated by committing the supplied **animated-enemies.zip** to the repository root. The archive contains exactly witch_rigged.glb and dragon_rigged.glb. Do not unpack or rename the ZIP. The Gradle task validates both models against the known SHA-256 hashes and checks the rig, embedded textures and clips before writing them to generated assets/models. Both models are installed together, or neither is installed. Without the archive the current prototypes and version 0.10.18 remain active. With the archive the build becomes 0.10.19 (versionCode 74). No external downloads or network services are used by the game.
 
-- app/src/main/assets/models/witch_rigged.glb
-- app/src/main/assets/models/dragon_rigged.glb
-
-The current procedural models remain the default if the files are absent. The guardian is unchanged. Gradle copies the optional files into generated assets. Required names: idle, walk, attack, cast, guard, hit, death. Additional dragon roar/fly clips are embedded but not yet triggered by combat states.
-
-The imported models require an Android visual test, in particular staff grip, deformation at wing joints and calibration of the existing 2D magic effect sockets against the new skeleton. Do not label an APK as using the imported characters unless both files were actually installed and the build tested.
+The existing Filament imported-skin playback handles idle, walk, attack, cast, guard, hit and death; the dragon also includes roar and fly for later use. Guardian and legacy geometry remain unchanged. The supplied models have passed structural validation; on-device visual testing and magic socket calibration remain necessary.
