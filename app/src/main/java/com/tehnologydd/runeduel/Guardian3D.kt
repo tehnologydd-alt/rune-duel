@@ -209,7 +209,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         // Camera faces -Z: fill is in front, rim behind the character.
         if(kind==EnemyKind.GUARDIAN)place(fill,-.24f,.46f,.90f,310000f)
         else if(kind==EnemyKind.WITCH)place(fill,-.22f,.58f,.92f,280000f)
-        else place(fill,-.40f,.66f,.80f,185000f)
+        else place(fill,-.30f,.58f,.95f,265000f)
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
     }
@@ -234,7 +234,15 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             val v=renderView
             val model=asset
             if(e!=null&&swap!=null&&r!=null&&v!=null&&model!=null&&helper?.isReadyToRender==true&&width>0&&height>0){
-                val state=frame(width.toFloat(),height.toFloat())
+                val sourceState=frame(width.toFloat(),height.toFloat())
+                val state=if(dragonContacts!=null){
+                    // Conservative envelope measured on animated mesh: .56 x .56.
+                    // Preserve a 5% margin on each side even during approach.
+                    val modelScale=min(sourceState.modelHeight/.41815084f,DragonGait.WIDTH/1.0298096f)
+                    val distance=max(-sourceState.origin.z,modelScale*(.56f+sourceState.focal*.56f/(sourceState.width*.45f)))
+                    val ratio=distance/(-sourceState.origin.z).coerceAtLeast(.1f)
+                    sourceState.copy(origin=V3(0f,sourceState.origin.y*ratio,-distance))
+                }else sourceState
                 updateArenaLights(e,state)
                 if(dragonContacts==null)updateMagicLight(e,state)
                 val tm=e.transformManager

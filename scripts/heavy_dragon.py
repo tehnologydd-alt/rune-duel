@@ -1,10 +1,10 @@
-"""Retarget combat clips for the approved AI dragon; stdlib, no mesh changes."""
+"""Retarget the approved AI dragon; preserve geometry and textures, correct front skin and animation."""
 import copy, json, math, struct
 from pathlib import Path
 
 I=(0.,0.,0.,1.)
 TAU=2*math.pi
-WALK=6.4
+WALK=19.2
 LEGS=('LF','RH','RF','LH')
 def add(a,b):return tuple(x+y for x,y in zip(a,b))
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -43,23 +43,30 @@ def heavy_dragon(data):
     assert len(joints)==31 and all(nodes[ids[k]].get('rotation',list(I))==list(I) for k in joints)
     par={nodes[c]['name']:n['name'] for n in nodes for c in n.get('children',[])}
     rest={k:tuple(nodes[i].get('translation',(0,0,0))) for k,i in ids.items()}
-    stable=copy.deepcopy([m[k] for k in ('nodes','skins','meshes','materials','images','textures')])
+    # Correct measured shoulder/elbow/wrist pivots on both front legs.
+    for k,sign,zs in (('LF',-1,(.075,.085,.143)),('RF',1,(.090,.099,.171))):
+        shoulder=(sign*.086,.143,zs[0]);elbow=(sign*.110,.079,zs[1]);paw=(sign*.112,.027,zs[2])
+        for name,local in ((k+'Upper',sub(shoulder,(0,.175,.06))),
+                           (k+'Lower',sub(elbow,shoulder)),(k+'Paw',sub(paw,elbow))):
+            rest[name]=local;nodes[ids[name]]['translation']=list(local)
+    m['materials'][0]['doubleSided']=True
+    m['materials'][0]['pbrMetallicRoughness']['metallicFactor']=.55
+    stable=copy.deepcopy([m[k] for k in ('nodes','images','textures')])
     def fk(q,root):
         p={'AnimationRoot':root}; r={'AnimationRoot':I}
         for k in joints:
             parent=par[k];p[k]=add(p[parent],rot(r[parent],rest[k]));r[k]=qm(r[parent],q.get(k,I))
         return p,r
     base,_=fk({},(0,0,0)); tip=(.11270561,-.01820429,-.0655257)
-    def walk_root(u):return (.004*math.sin(TAU*2*u),0.,.032*(1-math.cos(TAU*u)))
+    def walk_root(u):return (.008*math.sin(TAU*8*u),0.,.150*(1-math.cos(TAU*u)))
     def walk_foot(k,u):
-        offset=LEGS.index(k)/8; start=math.floor((u-offset)/.5)*.5+offset
-        phase=(u-start)/.5
-        # Two four-beat strides in the patrol loop. Each landing establishes
-        # a world-space anchor that stays fixed until the next swing.
-        before=add(base[k+'Paw'],walk_root(start-.5+.295))
-        after=add(base[k+'Paw'],walk_root(start+.295))
+        offset=LEGS.index(k)/32; start=math.floor((u-offset)/.125)*.125+offset
+        phase=(u-start)/.125
+        # Eight four-beat strides per patrol; keep each stance anchor fixed.
+        before=add(base[k+'Paw'],walk_root(start-.125+.075))
+        after=add(base[k+'Paw'],walk_root(start+.075))
         f=max(0,min(1,phase/.22))
-        lift=.018*math.sin(math.pi*f)**2
+        lift=.024*math.sin(math.pi*f)**2
         return add(lerp(before,after,ease(f)),(0,lift,0))
     def ik(q,root,k,target):
         p,r=fk(q,root); upper=k+'Upper'; lower=k+'Lower'; paw=k+'Paw'; parent=par[upper]
@@ -67,7 +74,10 @@ def heavy_dragon(data):
         a,b=rest[lower],rest[paw]; la,lb=norm(a),norm(b)
         d=max(abs(la-lb)+.0002,min(la+lb-.0002,d)); direction=unit(goal)
         along=(la*la-lb*lb+d*d)/(2*d); h=math.sqrt(max(0,la*la-along*along))
-        hint=sub(a,mul(direction,dot(a,direction)))
+        if k.startswith(('LF','RF')):
+            pole=rot(inv(pr),(0.,0.,-1.))
+            hint=sub(pole,mul(direction,dot(pole,direction)))
+        else:hint=sub(a,mul(direction,dot(a,direction)))
         if norm(hint)<1e-5:hint=cross(direction,(1,0,0))
         knee=add(mul(direction,along),mul(unit(hint),h))
         q[upper]=between(a,knee)
@@ -95,26 +105,26 @@ def heavy_dragon(data):
     def pose(name,u):
         q={k:I for k in joints}; root=(0.,0.,0.); targets={k:base[k+'Paw'] for k in LEGS}
         if name=='walk':
-            x,_,z=walk_root(u); root=(x,-.008-.002*math.cos(TAU*4*(u-.18)),z)
-            roll=2.2*math.sin(TAU*2*u);q['Body']=euler(z=roll);q['Chest']=euler(z=-roll*.55)
+            x,_,z=walk_root(u); root=(x,-.014-.004*math.cos(TAU*32*(u-.014)),z)
+            roll=3.0*math.sin(TAU*8*u);q['Body']=euler(z=roll);q['Chest']=euler(z=-roll*.55)
             q['Head']=euler(x=1.5*math.sin(TAU*2*u)); q['NeckTop']=euler(x=-1.2*math.sin(TAU*2*u))
             targets={k:walk_foot(k,u) for k in LEGS}
             tail(q,root,u,1.)
         elif name in ('attack','cast'):
             step=env(u,0,.21,.69,1); fire=env(u,.12,.26,.59,.84)
-            root=(0,-.006*step,.045*step)
+            root=(0,-.012*step,.080*step)
             q['Chest']=euler(x=3*fire);q['NeckBase']=euler(x=8*fire);q['NeckTop']=euler(x=11*fire);q['Head']=euler(x=7*fire);q['Jaw']=euler(x=26*fire)
             for k,delay in [('LF',0),('RF',.07),('LH',.09),('RH',.14)]:
                 move=env(u,delay,.22+delay,.65+delay*.35,1)
                 up=.014*math.sin(math.pi*max(0,min(1,(u-delay)/.22)))**2 if delay<u<.22+delay else 0
-                targets[k]=add(targets[k],(0,up,.046*move))
+                targets[k]=add(targets[k],(0,up,.081*move))
         elif name=='hit':
-            recoil=env(u,0,.30,.63,1); root=(0,-.009*recoil,-.062*recoil)
+            recoil=env(u,0,.30,.63,1); root=(0,-.015*recoil,-.095*recoil)
             q['Body']=euler(x=-6*recoil,z=3*recoil);q['Head']=euler(x=-13*recoil);q['NeckTop']=euler(x=-7*recoil)
             for k,delay in [('RH',0),('LH',.07),('RF',.16),('LF',.22)]:
                 move=env(u,delay,.40+delay*.4,.67,1)
                 up=.014*env(u,delay,.15+delay,.19+delay,.38+delay)
-                targets[k]=add(targets[k],(0,up,-.063*move))
+                targets[k]=add(targets[k],(0,up,-.096*move))
             # Recoil must not drive the long tail through the arena floor.
             tail(q,root,u,0.)
         elif name=='guard':
@@ -135,6 +145,40 @@ def heavy_dragon(data):
         a={'bufferView':vi,'componentType':5126,'count':len(values)//dim,'type':{1:'SCALAR',3:'VEC3',4:'VEC4'}[dim]}
         if dim==1:a.update(min=[min(values)],max=[max(values)])
         m['accessors'].append(a);return len(m['accessors'])-1
+    # Preserve the rest mesh while rebinding the corrected joint locations.
+    bind=[]
+    for k in joints:
+        x,y,z=base[k];bind.extend((1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1))
+    binary.extend(b'\0'*((-len(binary))%4));raw=struct.pack('<'+'f'*len(bind),*bind)
+    vi=len(m['bufferViews']);m['bufferViews'].append({'buffer':0,'byteOffset':len(binary),'byteLength':len(raw)});binary.extend(raw)
+    m['accessors'].append({'bufferView':vi,'componentType':5126,'count':len(joints),'type':'MAT4'})
+    m['skins'][0]['inverseBindMatrices']=len(m['accessors'])-1
+    prim=m['meshes'][0]['primitives'][0];attrs=prim['attributes']
+    def read(key,fmt):
+        a=m['accessors'][attrs[key]];v=m['bufferViews'][a['bufferView']]
+        off=v.get('byteOffset',0)+a.get('byteOffset',0);step=struct.calcsize(fmt)
+        return list(struct.iter_unpack(fmt,binary[off:off+a['count']*step]))
+    pos=read('POSITION','<3f');ji=read('JOINTS_0','<4H');we=read('WEIGHTS_0','<4f')
+    new_j=[];new_w=[];changed=0
+    chains=[[joints.index(k+part) for part in ('Upper','Lower','Paw')] for k in ('LF','RF')]
+    for p,js,ws in zip(pos,ji,we):
+        values={}
+        for k,w in zip(js,ws):values[k]=values.get(k,0)+w
+        for chain in chains:
+            total=sum(values.get(k,0) for k in chain)
+            if total<.01:continue
+            y=p[1];upper=ease((y-.058)/.045);paw=1-ease((y-.023)/.029);lower=max(0,1-upper-paw)
+            for k,w in zip(chain,(upper,lower,paw)):values[k]=.2*values.get(k,0)+.8*total*w
+            changed+=1
+        top=sorted(values.items(),key=lambda kv:-kv[1])[:4];top += [(0,0.)]*(4-len(top));total=sum(w for _,w in top)
+        new_j.extend(k for k,_ in top);new_w.extend(w/total for _,w in top)
+    assert changed>1000
+    def write_skin(key,values,fmt,ctype):
+        binary.extend(b'\0'*((-len(binary))%4));raw=struct.pack('<'+fmt*len(values),*values)
+        vi=len(m['bufferViews']);m['bufferViews'].append({'buffer':0,'byteOffset':len(binary),'byteLength':len(raw),'target':34962});binary.extend(raw)
+        m['accessors'].append({'bufferView':vi,'componentType':ctype,'count':len(values)//4,'type':'VEC4'})
+        attrs[key]=len(m['accessors'])-1
+    write_skin('JOINTS_0',new_j,'H',5123);write_skin('WEIGHTS_0',new_w,'f',5126)
     durations={'walk':WALK,'attack':2.2,'cast':2.2,'guard':2.2,'hit':1.1}
     for i,anim in enumerate(m['animations']):
         name=anim['name']
@@ -160,12 +204,12 @@ def heavy_dragon(data):
             for q,r in samples:
                 p,rotations=fk(q,r);heights.append(add(p['Tail5'],rot(rotations['Tail5'],tip))[1])
             assert min(heights)<.018 and max(heights)>.085,(min(heights),max(heights))
-    assert stable==[m[k] for k in ('nodes','skins','meshes','materials','images','textures')]
+    assert stable==[m[k] for k in ('nodes','images','textures')]
     assert binary[:len(old)]==old
-    m['asset'].setdefault('extras',{})['heavyDragonMotion']=1
+    m['asset'].setdefault('extras',{})['heavyDragonMotion']=2
     binary.extend(b'\0'*((-len(binary))%4));m['buffers'][0]['byteLength']=len(binary)
     js=json.dumps(m,separators=(',',':')).encode();js+=b' '*((-len(js))%4)
-    print('Heavy dragon: 5 replacement clips, original rig/mesh/textures preserved')
+    print('Heavy dragon v2: corrected foreleg joints and skin, larger root travel, two-sided material')
     return struct.pack('<5I',magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack('<2I',len(binary),bt)+binary
 
 if __name__=='__main__':

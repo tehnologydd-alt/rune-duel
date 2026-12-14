@@ -50,8 +50,8 @@ internal class DragonContactSampler(asset:FilamentAsset,private val tm:Transform
             else clip=="walk"&&(mark>previousPhase||mark<=phase)
         }
         if(clip=="walk"){
-            for(i in paws.indices)for(cycle in 0..1){
-                val mark=i*.125f+cycle*.5f+.11f
+            for(i in paws.indices)for(cycle in 0..7){
+                val mark=i*.03125f+cycle*.125f+.0275f
                 if(crossed(mark))emit(paws[i])
             }
             if(crossed(.455f)||crossed(.955f))emit("Tail5",true)
@@ -91,16 +91,16 @@ internal fun DrawScope.drawDragonGroundContacts(s:DragonRenderSample){
 internal fun DrawScope.drawDragonDust(s:DragonRenderSample){
     for(b in s.dust){
         val u=b.age;val strength=if(b.heavy)1.65f else 1f
-        val r=b.unit*.12f*strength
-        val opacity=(1f-u).pow(1.7f)*min(1f,u*12f)
-        for(i in 0 until (if(b.heavy)13 else 9)){
+        val r=b.unit*.17f*strength
+        val opacity=(1f-u).pow(1.35f)*min(1f,u*18f)
+        for(i in 0 until (if(b.heavy)16 else 12)){
             val angle=(i*2.39996f+b.seed*.71f)
             val drift=(.25f+u*1.75f)*r
             val point=b.center+Offset(cos(angle)*drift*(.65f+(i%3)*.18f),
                 sin(angle)*drift*.23f-u*r*(.75f+(i%4)*.20f))
             val radius=(r*(.36f+u*.66f)*(1f+(i%3)*.15f)).coerceAtLeast(1f)
             val color=if(i%3==0)Color(0xFFB0A28E) else Color(0xFF887E75)
-            drawCircle(Brush.radialGradient(listOf(color.copy(alpha=opacity*.29f),color.copy(alpha=opacity*.13f),Color.Transparent),center=point,radius=radius),radius,point)
+            drawCircle(Brush.radialGradient(listOf(color.copy(alpha=opacity*.41f),color.copy(alpha=opacity*.19f),Color.Transparent),center=point,radius=radius),radius,point)
         }
     }
 }
