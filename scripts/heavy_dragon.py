@@ -115,6 +115,8 @@ def heavy_dragon(data):
                 move=env(u,delay,.40+delay*.4,.67,1)
                 up=.014*env(u,delay,.15+delay,.19+delay,.38+delay)
                 targets[k]=add(targets[k],(0,up,-.063*move))
+            # Recoil must not drive the long tail through the arena floor.
+            tail(q,root,u,0.)
         elif name=='guard':
             g=env(u,0,.22,.76,1);root=(0,-.008*g,0)
             q['Head']=euler(x=5*g);q['NeckBase']=euler(x=3*g)
