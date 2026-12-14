@@ -1,6 +1,8 @@
 package com.tehnologydd.spaceduel;
 
 import android.opengl.GLES20;
+import android.opengl.GLUtils;
+import android.graphics.Bitmap;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import android.os.SystemClock;
@@ -20,7 +22,7 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
     }
     void effect(Duel.Weapon w,boolean own){shot=new Shot(w,own);}
     void clear(){shot=null;damage=playerDamage=0;enemyShield=playerShield=true;}
-    private int program,skyProgram,position,normal,mvpLoc,modelLoc,colorLoc,glowLoc,modeLoc,damageLoc;
+    private int program,skyProgram,position,normal,mvpLoc,modelLoc,colorLoc,glowLoc,modeLoc,damageLoc,metalLoc,metalTex;
     private final float[] projection=new float[16],view=new float[16],pv=new float[16],model=new float[16],mvp=new float[16];
     private Mesh box,cylinder,sphere,quad,hull,wing,ring;
     private float aspect=1;
@@ -38,8 +40,8 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
     // moving module. Inverse scale corrects lighting on nonuniform primitives.
     private static final String V="attribute vec3 aPosition;attribute vec3 aNormal;uniform mat4 uMvp,uModel;varying vec3 vN,vP,vLocal,vLocalN;void main(){gl_Position=uMvp*vec4(aPosition,1.0);vec3 x=uModel[0].xyz,y=uModel[1].xyz,z=uModel[2].xyz;vN=normalize(x*aNormal.x/max(dot(x,x),.0001)+y*aNormal.y/max(dot(y,y),.0001)+z*aNormal.z/max(dot(z,z),.0001));vP=(uModel*vec4(aPosition,1.0)).xyz;vLocal=aPosition;vLocalN=aNormal;}";
     private static final String F=
-        "precision mediump float;uniform vec4 uColor;uniform float uGlow,uMode,uDamage;varying vec3 vN,vP,vLocal,vLocalN;"+
-        "float hash(vec2 p){return fract(sin(dot(p,vec2(41.7,79.3)))*4375.1);}"+
+        "precision mediump float;uniform vec4 uColor;uniform float uGlow,uMode,uDamage;uniform sampler2D uMetal;varying vec3 vN,vP,vLocal,vLocalN;"+
+        "float hash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+3.19);return fract(p.x*p.y);}"+
         "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}"+
         "void main(){vec3 n=normalize(vN);vec3 eye=normalize(vec3(0.,2.5,12.8)-vP);vec3 light=normalize(vec3(-.6,.85,.45));float nd=max(dot(n,light),0.);float rim=pow(1.-abs(dot(n,eye)),3.);float spec=pow(max(dot(n,normalize(light+eye)),0.),32.);"+
         "if(uMode>1.5&&uMode<2.5){vec3 p=normalize(vLocal);vec2 q=vec2(atan(p.z,p.x)*3.0,p.y*8.0);float land=noise(q)*.58+noise(q*2.7)*.28+noise(q*7.2)*.14;float cloud=smoothstep(.54,.72,noise(q*2.1+3.0)*.7+noise(q*7.0)*.3);vec3 terrain=mix(vec3(.018,.095,.24),vec3(.24,.32,.18),smoothstep(.45,.53,land));terrain=mix(terrain,vec3(.68,.78,.89),cloud*.85+smoothstep(.77,.97,abs(p.y))*(1.-cloud));vec3 city=vec3(1.,.49,.15)*step(.75,hash(floor(q*45.0)))*smoothstep(.47,.60,land)*pow(1.-nd,4.);gl_FragColor=vec4(terrain*(.10+.95*nd)+city*.35+vec3(.14,.48,1.)*rim*.8,1.);return;}"+
@@ -48,11 +50,11 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
         "vec3 a=abs(vLocalN);vec2 uv=a.y>a.x&&a.y>a.z?vLocal.xz:(a.x>a.z?vLocal.zy:vLocal.xy);"+
         "vec2 cell=uv*3.0+.5;float seam=1.-smoothstep(.012,.042,min(fract(cell.x),1.-fract(cell.x)));float crossSeam=1.-smoothstep(.012,.035,min(fract(cell.y),1.-fract(cell.y)));"+
         "float grain=noise(uv*95.0);float scratch=smoothstep(.89,.98,noise(vec2(uv.x*170.,uv.y*12.)));float patch=noise(floor(cell));float scorch=smoothstep(.48,.78,noise(uv*9.+7.))*uDamage;"+
-        "vec3 base=uColor.rgb*(.86+.17*grain+.13*patch);base*=1.-.33*max(seam,crossSeam);base=mix(base,vec3(.045,.028,.026),scorch*.65);"+
-        "vec3 col=base*(.29+.78*nd)+vec3(.72,.85,1.)*(spec*.53+scratch*.07)+vec3(.09,.25,.44)*rim*.65+uColor.rgb*uGlow;"+
+        "float metal=texture2D(uMetal,uv+.5).r;vec3 base=uColor.rgb*(.55+.85*metal+.09*grain+.08*patch);base*=1.-.14*max(seam,crossSeam);base=mix(base,vec3(.045,.028,.026),scorch*.65);"+
+        "vec3 col=base*(.40+.85*nd)+vec3(.72,.85,1.)*(spec*.65+scratch*.09)+vec3(.10,.28,.48)*rim*.85+uColor.rgb*uGlow;"+
         "if(uMode>.5){col=uColor.rgb*(.7+uGlow)+vec3(.3,.45,.55)*spec;}gl_FragColor=vec4(col,uColor.a);}";
     private static final String SV="attribute vec3 aPosition;varying vec2 uv;void main(){uv=aPosition.xy;gl_Position=vec4(aPosition.xy,0.999,1.0);}";
-    private static final String SF="precision mediump float;varying vec2 uv;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*4375.1);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}void main(){vec2 p=uv;vec2 q=p*vec2(1.,1.8);float a=n(q*3.)*.5+n(q*7.)*.27+n(q*15.)*.15+n(q*33.)*.08;float band=exp(-pow((p.y-p.x*.65-.16)*2.8,2.));float neb=smoothstep(.28,.78,a)*band;vec3 col=vec3(.008,.014,.042)+vec3(.15,.045,.30)*neb+vec3(.04,.18,.36)*pow(a,2.)+vec3(.28,.09,.21)*pow(neb,3.);vec2 cell=(p+1.)*vec2(115.,195.);float r=h(floor(cell));float dist=length(fract(cell)-.5);float star=pow(max(0.,1.-dist*2.),3.)*step(.968,r);float bright=exp(-dist*7.)*step(.996,r);col+=star*mix(vec3(.6,.8,1.),vec3(1.,.83,.6),r)+bright*.55;gl_FragColor=vec4(col,1.);}";
+    private static final String SF="precision mediump float;varying vec2 uv;float h(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+3.19);return fract(p.x*p.y);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}void main(){vec2 p=uv;vec2 q=p*vec2(1.,1.8);float a=n(q*3.)*.5+n(q*7.)*.27+n(q*15.)*.15+n(q*33.)*.08;float bandAxis=(p.y-p.x*.65-.16)*2.8;float band=exp(-bandAxis*bandAxis);float neb=smoothstep(.28,.78,a)*band;vec3 col=vec3(.008,.014,.042)+vec3(.15,.045,.30)*neb+vec3(.04,.18,.36)*pow(a,2.)+vec3(.28,.09,.21)*pow(neb,3.);vec2 cell=(p+1.)*vec2(75.,125.);float r=h(floor(cell));float dist=length(fract(cell)-.5);float star=pow(max(0.,1.-dist*2.),3.)*step(.968,r);float bright=exp(-dist*7.)*step(.996,r);col+=star*mix(vec3(.6,.8,1.),vec3(1.,.83,.6),r)*1.4+bright*.85;col+=vec3(.035,.065,.15)*neb;gl_FragColor=vec4(col,1.);}";
     private static int shader(int type,String source){int s=GLES20.glCreateShader(type);GLES20.glShaderSource(s,source);GLES20.glCompileShader(s);int[] ok=new int[1];GLES20.glGetShaderiv(s,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetShaderInfoLog(s));return s;}
     private static int link(String v,String f){int p=GLES20.glCreateProgram();GLES20.glAttachShader(p,shader(GLES20.GL_VERTEX_SHADER,v));GLES20.glAttachShader(p,shader(GLES20.GL_FRAGMENT_SHADER,f));GLES20.glLinkProgram(p);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(p));return p;}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
@@ -60,15 +62,28 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
         position=GLES20.glGetAttribLocation(program,"aPosition");normal=GLES20.glGetAttribLocation(program,"aNormal");
         mvpLoc=GLES20.glGetUniformLocation(program,"uMvp");modelLoc=GLES20.glGetUniformLocation(program,"uModel");colorLoc=GLES20.glGetUniformLocation(program,"uColor");glowLoc=GLES20.glGetUniformLocation(program,"uGlow");
         modeLoc=GLES20.glGetUniformLocation(program,"uMode");damageLoc=GLES20.glGetUniformLocation(program,"uDamage");
+        metalLoc=GLES20.glGetUniformLocation(program,"uMetal");
+        int[] tex=new int[1];GLES20.glGenTextures(1,tex,0);metalTex=tex[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,metalTex);
+        Bitmap metal=SurfaceArt.metal();GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,metal,0);metal.recycle();
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR_MIPMAP_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_REPEAT);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_REPEAT);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
         box=bevel();cylinder=tube();sphere=ball();quad=screen();hull=loft();wing=wingMesh();ring=nozzle();
         modules.clear();
         // Armor plates, tapered hull, segmented fuselage and actual engine nozzles.
-        part(hull,0,0,0,1.42f,.63f,3.15f,0,0,0,0);
+        part(hull,0,0,0,1.53f,.77f,3.42f,0,0,0,0);
+        part(hull,0,-.25f,.12f,1.12f,.44f,2.82f,0,0,0,1);
         part(hull,0,.035f,1.18f,.91f,.37f,1.38f,0,0,0,1);
-        part(box,0,.24f,.37f,.65f,.30f,.88f,0,0,0,2);
+        part(hull,0,.38f,.39f,.72f,.36f,1.08f,0,0,0,2);
+        part(box,0,.32f,-.61f,.54f,.30f,.70f,0,0,0,1);
+        part(box,0,.51f,-.61f,.40f,.07f,.46f,0,0,0,0);
         part(box,0,-.10f,-.95f,.74f,.42f,1.1f,0,0,0,1);
         for(int s:new int[]{-1,1}){
-            part(wing,s*.96f,-.015f,-.25f,s*1.04f,.24f,1.68f,0,0,0,0);
+            part(wing,s*.99f,-.025f,-.25f,s*1.06f,.31f,1.91f,0,0,0,0);
+            part(hull,s*.93f,.025f,.03f,.52f,.52f,2.05f,0,0,0,1);
             part(wing,s*1.50f,-.06f,-.42f,s*.55f,.17f,1.08f,0,0,0,1);
             part(box,s*.96f,.25f,-.72f,.12f,.57f,.84f,0,s*12,s*-18,1);
             part(box,s*.81f,.01f,.54f,.25f,.28f,.80f,0,0,0,1);
@@ -87,6 +102,13 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
             for(int k=0;k<3;k++)part(box,s*1.16f,.197f,-.52f+k*.15f,.28f,.026f,.045f,0,s*15,0,0);
             part(box,s*1.56f,.043f,-.65f,.07f,.07f,.36f,0,s*15,0,3);
             part(box,s*.38f,.24f,1.18f,.055f,.055f,.38f,0,0,0,3);
+            part(box,s*.70f,.37f,.43f,.32f,.11f,.51f,0,s*10,0,0);
+            part(box,s*.72f,.32f,-.28f,.30f,.13f,.52f,0,s*10,0,0);
+            part(box,s*1.19f,.21f,.01f,.29f,.10f,.34f,0,s*15,0,0);
+            part(box,s*1.20f,.05f,.44f,.12f,.16f,.36f,0,s*15,0,3);
+            part(box,s*.67f,-.12f,1.07f,.13f,.10f,.40f,0,0,0,4);
+            part(box,s*.84f,-.18f,-.34f,.13f,.11f,.66f,0,0,0,4);
+            for(int k=0;k<3;k++)part(box,s*1.20f,-.045f,-.47f+k*.19f,.12f,.11f,.075f,0,0,0,3);
         }
         GLES20.glClearColor(0,0,0,1);GLES20.glEnable(GLES20.GL_DEPTH_TEST);
     }
@@ -107,12 +129,12 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
     }
     private void ship(float x,float y,float z,float heading,boolean enemy,float t,Shot fx,float phase){
         float[] root=new float[16];Matrix.setIdentityM(root,0);Matrix.translateM(root,0,x,y,z);Matrix.rotateM(root,0,heading,0,1,0);
-        int[] palette=enemy?new int[]{0x784751,0x342b35,0x342332,0xff4825,0xba6c42}:new int[]{0x6587a6,0x273a54,0x1e91c4,0x20bcff,0xe69536};
+        int[] palette=enemy?new int[]{0x8995a8,0x333c4d,0x27516a,0xff762c,0xbd7538}:new int[]{0x92a5b9,0x35475e,0x257db0,0x20bcff,0xe69536};
         for(Part a:modules){transform(root,a.x,a.y,a.z,a.sx,a.sy,a.sz,a.rx,a.ry,a.rz);draw(a.mesh,rgb(palette[a.material]),a.material==3?1.5f:0,a.material==3?1:0,enemy?damage:playerDamage);}
         // Independent turret bases and twin cannon barrels.
         boolean firing=fx!=null&&fx.own!=enemy&&isAttack(fx.type)&&phase<.60f;
         for(int s:new int[]{-1,1}){
-            float[] turret=root.clone();Matrix.translateM(turret,0,s*.70f,.25f,.18f);Matrix.rotateM(turret,0,firing?0:8*s,0,1,0);
+            float[] turret=root.clone();Matrix.translateM(turret,0,s*.70f,.25f,.18f);Matrix.rotateM(turret,0,firing?(enemy?-heading:180-heading):8*s,0,1,0);
             float recoil=firing?.09f*(float)Math.sin(Math.PI*Math.min(1,phase/.55f)):0;
             transform(turret,0,.12f,0,.32f,.20f,.32f,0,0,0);draw(cylinder,rgb(palette[1]),0);
             transform(turret,0,.23f,.04f,.40f,.23f,.38f,0,0,0);draw(box,rgb(palette[0]),0);
@@ -143,6 +165,7 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glUseProgram(skyProgram);int a=GLES20.glGetAttribLocation(skyProgram,"aPosition");quad.data.position(0);GLES20.glVertexAttribPointer(a,3,GLES20.GL_FLOAT,false,24,quad.data);GLES20.glEnableVertexAttribArray(a);GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,quad.count);GLES20.glDisableVertexAttribArray(a);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glUseProgram(program);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,metalTex);GLES20.glUniform1i(metalLoc,0);
         Matrix.setLookAtM(view,0,0,2.5f,12.8f,0,1.0f,0,0,1,0);Matrix.multiplyMM(pv,0,projection,0,view,0);
         float t=(SystemClock.uptimeMillis()%600000)/1000f;Shot fx=shot;float phase=fx==null?1:(SystemClock.uptimeMillis()-fx.start)/850f;if(phase>=1)fx=null;
         float[] id=new float[16];Matrix.setIdentityM(id,0);
@@ -150,8 +173,8 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
         transform(id,-8,-8,-18,10,10,10,0,0,0);draw(sphere,rgb(0x1c4d82),0,2,0);
         transform(id,6,7,-25,2.2f,2.2f,2.2f,0,0,0);draw(sphere,rgb(0x46546e),0);
         float hit=fx!=null&&fx.own&&phase>.38f?.08f*(1-phase):0;
-        ship(0,1.5f,-2.6f-hit,8+(float)Math.sin(t*.42)*2,true,t,fx,phase);
-        if(externalView)ship(-.65f,-2.0f,5.2f,180,false,t,fx,phase);
+        ship(0,1.5f,-2.6f-hit,-48+(float)Math.sin(t*.42)*2,true,t,fx,phase);
+        if(externalView)ship(-.50f,-1.75f,3.7f,155,false,t,fx,phase);
         if(fx!=null)renderEffect(id,fx,phase);
     }
     private void renderEffect(float[] id,Shot fx,float phase){
@@ -255,6 +278,6 @@ final class SpaceRenderer implements GLSurfaceView.Renderer {
         return new Mesh(a);
     }
     private static float[] globe(int i,int j){double a=Math.PI*i/20,b=2*Math.PI*j/32;return new float[]{(float)(Math.sin(a)*Math.cos(b)),(float)Math.cos(a),(float)(Math.sin(a)*Math.sin(b))};}
-    private static Mesh ball(){ArrayList<Float> a=new ArrayList<>();for(int i=0;i<20;i++)for(int j=0;j<32;j++){float[] p=globe(i,j),q=globe(i+1,j),r=globe(i+1,j+1),s=globe(i,j+1);tri(a,p,r,q);tri(a,p,s,r);}return new Mesh(a);}
+    private static Mesh ball(){ArrayList<Float> a=new ArrayList<>();for(int i=0;i<20;i++)for(int j=0;j<32;j++){float[] p=globe(i,j),q=globe(i+1,j),r=globe(i+1,j+1),s=globe(i,j+1);for(float[] point:new float[][]{p,r,q,p,s,r})vertex(a,point,point);}return new Mesh(a);}
     private static Mesh screen(){ArrayList<Float> a=new ArrayList<>();float[] n={0,0,1};for(float[] p:new float[][]{{-1,-1,0},{1,-1,0},{1,1,0},{-1,-1,0},{1,1,0},{-1,1,0}})vertex(a,p,n);return new Mesh(a);}
 }

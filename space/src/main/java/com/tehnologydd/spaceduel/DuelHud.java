@@ -7,7 +7,9 @@ import android.view.View;
 
 final class DuelHud extends View {
     interface Actions {void play(boolean pass);void restart();}
-    private final Paint p=new Paint(3);private final SpaceRenderer renderer;private final Actions actions;
+    private final Paint p=new Paint(3);
+    private final CockpitArt cockpitArt=new CockpitArt();
+    private Bitmap cockpitCache;private final SpaceRenderer renderer;private final Actions actions;
     private Duel duel;boolean busy=false;String action="Выберите оружие";
     private boolean arsenal=false,menu=false,journal=false;
     private float scale=1,H;
@@ -38,31 +40,32 @@ final class DuelHud extends View {
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);scale=getWidth()/360f;H=getHeight()/scale;c.save();c.scale(scale,scale);
+        float bottom=H-154,cy=(147+bottom-55)/2;
+        if(!renderer.externalView){
+            if(cockpitCache==null||cockpitCache.getWidth()!=getWidth()||cockpitCache.getHeight()!=getHeight()){
+                cockpitCache=Bitmap.createBitmap(getWidth(),getHeight(),Bitmap.Config.ARGB_8888);
+                Canvas layer=new Canvas(cockpitCache);layer.scale(scale,scale);cockpitArt.draw(layer,H,bottom);
+            }
+            p.setShader(null);p.setAlpha(255);c.drawBitmap(cockpitCache,null,new RectF(0,0,360,H),p);
+        }
         plate(c,6,6,354,50,0xe711263f,blue);
         plate(c,10,12,44,43,0xff16344b,blue);center(c,"≡",27,36,23,white,true);
         center(c,"КОСМИЧЕСКАЯ",180,24,14,white,true);center(c,"ДУЭЛЬ",180,43,19,blue,true);
         plate(c,314,12,350,43,0xff16344b,blue);center(c,"↻",332,35,20,white,true);
         status(c,duel.player,true,8);status(c,duel.enemy,false,186);
-        float bottom=H-154,cy=(147+bottom-55)/2;
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.8f);p.setColor(0x9054d7ff);c.drawCircle(180,cy,72,p);c.drawCircle(180,cy,68,p);
-        p.setColor(0xcfff8153);p.setStrokeWidth(2);for(int sx:new int[]{-1,1})for(int sy:new int[]{-1,1}){float x=180+sx*91,y=cy+sy*52;c.drawLine(x,y,x-sx*15,y,p);c.drawLine(x,y,x,y-sy*14,p);}p.setStyle(Paint.Style.FILL);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.8f);p.setColor(0x9054d7ff);c.drawCircle(180,cy,80,p);c.drawCircle(180,cy,76,p);
+        p.setColor(0xcfff8153);p.setStrokeWidth(2);for(int sx:new int[]{-1,1})for(int sy:new int[]{-1,1}){float x=180+sx*105,y=cy+sy*60;c.drawLine(x,y,x-sx*15,y,p);c.drawLine(x,y,x,y-sy*14,p);}p.setStyle(Paint.Style.FILL);
         text(c,"ДАЛЬНОСТЬ",10,cy-69,9,blue,true);for(int i=0;i<5;i++){rect(c,11,cy-54+i*24,21,cy-53+i*24,0x9054d7ff);text(c,String.format(java.util.Locale.US,"%.1f км",3f-i*.5f),25,cy-51+i*24,8,white,false);}
         text(c,"1.7 км",13,cy+70,12,blue,true);
         p.setStyle(Paint.Style.STROKE);p.setColor(0x9066dfff);p.setStrokeWidth(1);c.drawCircle(318,bottom-87,27,p);c.drawCircle(318,bottom-87,15,p);c.drawLine(291,bottom-87,345,bottom-87,p);c.drawLine(318,bottom-114,318,bottom-60,p);p.setStyle(Paint.Style.FILL);
         center(c,"▲",318,bottom-87,11,orange,true);center(c,"▲",318,bottom-70,11,blue,true);
         if(!renderer.externalView){
-            Path cockpit=new Path();cockpit.moveTo(0,bottom-55);cockpit.lineTo(45,bottom-82);cockpit.lineTo(108,bottom-65);cockpit.lineTo(252,bottom-65);cockpit.lineTo(315,bottom-82);cockpit.lineTo(360,bottom-55);cockpit.lineTo(360,bottom+1);cockpit.lineTo(0,bottom+1);cockpit.close();
-            p.setShader(new LinearGradient(0,bottom-82,0,bottom,new int[]{0xff314458,0xff101a28,0xff060c17},null,Shader.TileMode.CLAMP));c.drawPath(cockpit,p);p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff50718c);c.drawPath(cockpit,p);p.setStyle(Paint.Style.FILL);
-            for(int side:new int[]{-1,1}){float x=180+side*168;rect(c,x-7,bottom-70,x+7,bottom-66,orange);}
-            plate(c,11,bottom-52,106,bottom-12,0xff103949,0xff226f91);
-            plate(c,112,bottom-61,248,bottom-12,0xff104059,blue);
-            plate(c,254,bottom-52,349,bottom-12,0xff103949,0xff226f91);
-                        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.65f);p.setColor(0x9946c8ff);
-            c.drawCircle(58,bottom-32,14,p);c.drawCircle(58,bottom-32,8,p);c.drawLine(44,bottom-32,72,bottom-32,p);c.drawLine(58,bottom-46,58,bottom-18,p);
-            Path outline=new Path();outline.moveTo(180,bottom-55);outline.lineTo(188,bottom-39);outline.lineTo(222,bottom-25);outline.lineTo(189,bottom-29);outline.lineTo(184,bottom-17);outline.lineTo(176,bottom-17);outline.lineTo(171,bottom-29);outline.lineTo(138,bottom-25);outline.lineTo(172,bottom-39);outline.close();c.drawPath(outline,p);
-            p.setStyle(Paint.Style.FILL);rect(c,60,bottom-38,63,bottom-35,orange);
-            for(int i=0;i<7;i++)rect(c,267+i*10,bottom-18-(i%4+1)*5,273+i*10,bottom-18,0xff36a9cf);
+            plate(c,11,bottom-36,106,bottom-5,0xf0183a50,blue);
+            plate(c,112,bottom-42,248,bottom-5,0xf0154058,blue);
+            plate(c,254,bottom-36,349,bottom-5,0xf0183a50,blue);
+            center(c,"РАДАР",58,bottom-19,10,blue,true);
+            center(c,"КОРВЕТ",180,bottom-25,12,blue,true);
+            center(c,"СИСТЕМЫ",302,bottom-19,10,blue,true);
         }
         plate(c,48,bottom-29,312,bottom-1,0xe817304c,blue);
         center(c,"Ход "+duel.turn+" · "+action,180,bottom-11,11,white,true);
