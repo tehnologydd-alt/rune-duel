@@ -236,6 +236,29 @@ for kind in ("guardian", "witch", "dragon"):
                 for name in ("Belt jewel","Bodice jewel","Hood rune","L cuff jewel","R cuff jewel"):
                     primitive=model["meshes"][nodes[names[name]]["mesh"]]["primitives"][0]
                     assert model["materials"][primitive["material"]]["name"]=="Witch non-emissive amethyst jewelry"
+        dragon_art=model["asset"].get("extras",{}).get("dragonArtworkBake")
+        if dragon_art:
+            assert kind=="dragon" and sculpted and dragon_art["version"]==1
+            assert dragon_art["sourceSha256"]=="ba10d7b35ee93499e38db6d0b1b3bd347bb522efe232e425eb5aca1cf0ee3c01"
+            assert dragon_art["mappedNodes"]>=100
+            texture_count+=2
+            mapped=[n for n in nodes if "mesh" in n and model["materials"][model["meshes"][n["mesh"]]["primitives"][0]["material"]]["name"].startswith("Original dragon ")]
+            assert len(mapped)==dragon_art["mappedNodes"]
+            assert {"Skull","Muzzle","Jawbone","Chest","Ribcage","LInner membrane","LOuter membrane","RInner membrane","ROuter membrane","Tail scale 1"}<={n["name"] for n in mapped}
+            for node in mapped:
+                p=model["meshes"][node["mesh"]]["primitives"][0]
+                mat=model["materials"][p["material"]]
+                assert mat["alphaMode"]=="OPAQUE" and mat["doubleSided"] and "normalTexture" not in mat
+                assert mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]==texture_count-2
+                assert mat["emissiveTexture"]["index"]==texture_count-1
+                acc=model["accessors"][p["attributes"]["TEXCOORD_0"]]
+                view=model["bufferViews"][acc["bufferView"]]
+                offset=28+size+view.get("byteOffset",0)+acc.get("byteOffset",0)
+                uv=[struct.unpack_from("<2f",data,offset+i*8) for i in range(acc["count"])]
+                assert all(math.isfinite(x) and 0<x<1 for pair in uv for x in pair)
+                if node["name"].endswith("membrane"):
+                    tile=14 if node["name"].startswith("L") else 15
+                    assert all(int(u*4)==tile%4 and int(v*4)==tile//4 for u,v in uv)
         assert len(model["textures"]) == texture_count
         assert len(model["images"]) == texture_count
         binary_length, binary_tag = struct.unpack_from("<2I", data, 20 + size)
@@ -247,7 +270,7 @@ for kind in ("guardian", "witch", "dragon"):
             png = binary[start:start + view["byteLength"]]
             assert png[:8] == b"\x89PNG\r\n\x1a\n"
             cavity = final_materials and image.get("name", "").endswith("micro cavity AO")
-            image_resolution, channels = (1024,3) if ((artwork and image.get("name","").startswith("Guardian original artwork")) or (witch_art and image.get("name","").startswith("Witch original artwork"))) else (128, 1) if cavity else (resolution, 3)
+            image_resolution, channels = (1024,3) if ((artwork and image.get("name","").startswith("Guardian original artwork")) or (witch_art and image.get("name","").startswith("Witch original artwork")) or (dragon_art and image.get("name","").startswith("Dragon original artwork"))) else (128, 1) if cavity else (resolution, 3)
             offset, compressed = 8, bytearray()
             while offset < len(png):
                 n, tag = struct.unpack_from(">I4s", png, offset)

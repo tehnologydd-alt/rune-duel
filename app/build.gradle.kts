@@ -9,9 +9,10 @@ val prepareFinalAssets by tasks.registering(Exec::class) {
     val generator = rootProject.file("scripts/refine_materials.py")
     val checker = rootProject.file("scripts/check_3d_rigs.py")
     inputs.dir(original)
-    inputs.files(generator, checker, rootProject.file("scripts/sculpt_dragon.py"), rootProject.file("scripts/sculpt_guardian.py"), rootProject.file("scripts/detail_guardian.py"), rootProject.file("scripts/bake_guardian_art.py"), rootProject.file("scripts/bake_witch_art.py"))
+    inputs.files(generator, checker, rootProject.file("scripts/sculpt_dragon.py"), rootProject.file("scripts/sculpt_guardian.py"), rootProject.file("scripts/detail_guardian.py"), rootProject.file("scripts/bake_guardian_art.py"), rootProject.file("scripts/bake_witch_art.py"), rootProject.file("scripts/bake_dragon_art.py"))
     inputs.files((0..3).map { rootProject.file("art-source/guardian-art.part0$it") })
     inputs.files((0..6).map { rootProject.file("art-source/witch-art.part0$it") })
+    inputs.files((0..9).map { rootProject.file("art-source/dragon-art.part0$it") })
     outputs.dir(finalAssets)
     val python = providers.environmentVariable("PYTHON").orElse(if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3").get()
     commandLine(python, generator.absolutePath, "--source", original.asFile.absolutePath, "--output", finalAssets.get().asFile.absolutePath)
@@ -28,8 +29,8 @@ android {
         applicationId = "com.tehnologydd.runeduel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 72
-        versionName = "0.10.17"
+        versionCode = 73
+        versionName = "0.10.18"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
