@@ -42,11 +42,12 @@ public final class MainActivity extends Activity {
         hud.action=(own?"Вы · ":"Враг · ")+w.label;
         hud.invalidate();
         handler.postDelayed(()->{
-            duel.execute(w,own);renderer.damage=1f-(float)duel.enemy.hull/duel.enemy.maxHull;hud.invalidate();
+            duel.execute(w,own);syncVisualState();hud.invalidate();
             handler.postDelayed(()->run(list,i+1,own),420);
         },390);
     }
-    private void finishTurn(){duel.next();playing=false;hud.busy=false;hud.action=duel.finished()?(duel.enemy.hull==0?"ПОБЕДА":"ПОРАЖЕНИЕ"):"Выберите оружие";hud.invalidate();}
+    private void syncVisualState(){renderer.damage=1f-(float)duel.enemy.hull/duel.enemy.maxHull;renderer.playerDamage=1f-(float)duel.player.hull/duel.player.maxHull;renderer.enemyShield=duel.enemy.shield>0;renderer.playerShield=duel.player.shield>0;}
+    private void finishTurn(){duel.next();syncVisualState();playing=false;hud.busy=false;hud.action=duel.finished()?(duel.enemy.hull==0?"ПОБЕДА":"ПОРАЖЕНИЕ"):"Выберите оружие";hud.invalidate();}
     @Override protected void onPause(){super.onPause();gl.onPause();}
     @Override protected void onResume(){super.onResume();if(gl!=null)gl.onResume();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);super.onDestroy();}

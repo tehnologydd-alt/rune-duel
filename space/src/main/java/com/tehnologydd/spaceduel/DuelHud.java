@@ -26,9 +26,9 @@ final class DuelHud extends View {
     }
     private void plate(Canvas c,float l,float t,float r,float b,int color,int border){
         Path a=panel(l,t,r,b,8);p.setShader(new LinearGradient(l,t,l,b,new int[]{color,ink},null,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(a,p);p.setShader(null);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.1f);p.setColor(border);c.drawPath(a,p);p.setStyle(Paint.Style.FILL);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3.4f);p.setColor((border&0x00ffffff)|0x20000000);c.drawPath(a,p);p.setStrokeWidth(1.1f);p.setColor(border);c.drawPath(a,p);p.setStyle(Paint.Style.FILL);
     }
-    private void bar(Canvas c,float x,float y,float w,float amount,int color){rect(c,x,y,x+w,y+5,0xff24364b);rect(c,x,y,x+w*Math.max(0,Math.min(1,amount)),y+5,color);}
+    private void bar(Canvas c,float x,float y,float w,float amount,int color){rect(c,x,y,x+w,y+5,0xff24364b);rect(c,x,y,x+w*Math.max(0,Math.min(1,amount)),y+5,color);rect(c,x,y,x+w*Math.max(0,Math.min(1,amount)),y+1,0x90ffffff);}
     private void status(Canvas c,Duel.Ship s,boolean own,float x){
         int edge=own?blue:orange;plate(c,x,59,x+166,147,0xed10293c,edge);
         text(c,own?"Твой корабль":"Противник",x+9,75,12,white,true);
@@ -52,11 +52,16 @@ final class DuelHud extends View {
         center(c,"▲",318,bottom-87,11,orange,true);center(c,"▲",318,bottom-70,11,blue,true);
         if(!renderer.externalView){
             Path cockpit=new Path();cockpit.moveTo(0,bottom-55);cockpit.lineTo(45,bottom-82);cockpit.lineTo(108,bottom-65);cockpit.lineTo(252,bottom-65);cockpit.lineTo(315,bottom-82);cockpit.lineTo(360,bottom-55);cockpit.lineTo(360,bottom+1);cockpit.lineTo(0,bottom+1);cockpit.close();
-            p.setColor(0xf5101c2c);c.drawPath(cockpit,p);
+            p.setShader(new LinearGradient(0,bottom-82,0,bottom,new int[]{0xff314458,0xff101a28,0xff060c17},null,Shader.TileMode.CLAMP));c.drawPath(cockpit,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff50718c);c.drawPath(cockpit,p);p.setStyle(Paint.Style.FILL);
+            for(int side:new int[]{-1,1}){float x=180+side*168;rect(c,x-7,bottom-70,x+7,bottom-66,orange);}
             plate(c,11,bottom-52,106,bottom-12,0xff103949,0xff226f91);
             plate(c,112,bottom-61,248,bottom-12,0xff104059,blue);
             plate(c,254,bottom-52,349,bottom-12,0xff103949,0xff226f91);
-            center(c,"◉  РАДАР",58,bottom-28,11,blue,true);center(c,"◈  КОРВЕТ",180,bottom-38,12,blue,true);
+                        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.65f);p.setColor(0x9946c8ff);
+            c.drawCircle(58,bottom-32,14,p);c.drawCircle(58,bottom-32,8,p);c.drawLine(44,bottom-32,72,bottom-32,p);c.drawLine(58,bottom-46,58,bottom-18,p);
+            Path outline=new Path();outline.moveTo(180,bottom-55);outline.lineTo(188,bottom-39);outline.lineTo(222,bottom-25);outline.lineTo(189,bottom-29);outline.lineTo(184,bottom-17);outline.lineTo(176,bottom-17);outline.lineTo(171,bottom-29);outline.lineTo(138,bottom-25);outline.lineTo(172,bottom-39);outline.close();c.drawPath(outline,p);
+            p.setStyle(Paint.Style.FILL);rect(c,60,bottom-38,63,bottom-35,orange);
             for(int i=0;i<7;i++)rect(c,267+i*10,bottom-18-(i%4+1)*5,273+i*10,bottom-18,0xff36a9cf);
         }
         plate(c,48,bottom-29,312,bottom-1,0xe817304c,blue);
