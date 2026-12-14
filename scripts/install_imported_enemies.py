@@ -5,6 +5,7 @@ import json
 import struct
 import zipfile
 from pathlib import Path
+from heavy_dragon import heavy_dragon
 
 MODELS = {
     "witch_rigged.glb": ("ed406f38d1fff531a0ce15efa9733734d8ed3fa80d70f0f70a6109bf65ffee95", 19, 16112, {"idle","walk","attack","cast","guard","hit","death"}),
@@ -54,7 +55,7 @@ def install(pack, output):
             assert z.getinfo(name).file_size<16_000_000
             data=z.read(name)
             validate(name,data)
-            assets[name]=data
+            assets[name]=heavy_dragon(data) if name=="dragon_rigged.glb" else data
     output.mkdir(parents=True,exist_ok=True)
     for name,data in assets.items():
         (output/name).write_bytes(data)

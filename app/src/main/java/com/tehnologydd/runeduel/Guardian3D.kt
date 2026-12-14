@@ -17,7 +17,7 @@ import com.tehnologydd.runeduel.domain.EnemyKind
 import java.nio.ByteBuffer
 import kotlin.math.*
 
-internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT,val magicCharge:Float=0f,val alive:Boolean=true,val animationAttack:Float=0f,val animationGuard:Float=0f,val animationHit:Float=0f){
+internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT,val magicCharge:Float=0f,val alive:Boolean=true,val animationAttack:Float=0f,val animationGuard:Float=0f,val animationHit:Float=0f,val dragonAction:String?=null,val dragonPhase:Float=0f){
     fun project(v:V3):Offset{
         val point=origin+pose.world(v)
         val z=(-point.z).coerceAtLeast(.05f)
@@ -50,17 +50,18 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
 internal val LocalGuardian3D=compositionLocalOf{false}
 
 @Composable
-internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onReady:(Boolean)->Unit){
+internal fun Guardian3DLayer(modifier:Modifier,kind:EnemyKind,frame:(Float,Float)->GuardianFrame3,onDragonFrame:(DragonRenderSample?)->Unit={},onReady:(Boolean)->Unit){
     val currentFrame by rememberUpdatedState(frame)
     val currentReady by rememberUpdatedState(onReady)
+    val currentDragonFrame by rememberUpdatedState(onDragonFrame)
     key(kind){AndroidView(modifier=modifier,factory={context->
-        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)})
+        GuardianTexture(context,kind,{w,h->currentFrame(w,h)},{currentReady(it)},{currentDragonFrame(it)})
     },onReset=null,onRelease={it.release()})}
 }
 
 /** Filament runs only while attached to a window. TextureView allows the
  * ordinary Compose arena below and 2D magical effects above to stay intact. */
-private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit):
+private class GuardianTexture(context:Context,private val kind:EnemyKind,private val frame:(Float,Float)->GuardianFrame3,private val ready:(Boolean)->Unit,private val onDragonFrame:(DragonRenderSample?)->Unit):
     TextureView(context),Choreographer.FrameCallback,UiHelper.RendererCallback {
     private var engine:Engine?=null
     private var renderer:Renderer?=null
@@ -82,6 +83,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var helper:UiHelper?=null
     private val joints=linkedMapOf<String,Int>()
     private var riggedAnimation:RiggedEnemyAnimation?=null
+    private var dragonContacts:DragonContactSampler?=null
     private var running=false
     private var announced=false
     private var failed=false
@@ -156,6 +158,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         rl.loadResources(model)
         if(imported!=null){
             riggedAnimation=RiggedEnemyAnimation(model.instance.animator,kind)
+            if(kind==EnemyKind.DRAGON)dragonContacts=DragonContactSampler(model,e.transformManager)
         }
         model.releaseSourceData()
         s.addEntities(model.entities)
@@ -210,12 +213,12 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         place(rim,.65f,.98f,-.65f,150000f)
         lightOrigin=o;lightHeight=h
     }
-    private fun updateMagicLight(e:Engine,state:GuardianFrame3){
+    private fun updateMagicLight(e:Engine,state:GuardianFrame3,dragon:V3?=null){
         val lm=e.lightManager
         val instance=lm.getInstance(magicLight)
         if(instance==0)return
         val h=state.modelHeight.coerceAtLeast(.1f)
-        val at=state.origin+state.pose.world(state.pose.cast)
+        val at=dragon?:state.origin+state.pose.world(state.pose.cast)
         // Small offset toward the mage avoids a light completely inside the mesh.
         lm.setPosition(instance,at.x,at.y,at.z+.09f*h)
         lm.setFalloff(instance,.9f*h)
@@ -233,19 +236,24 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             if(e!=null&&swap!=null&&r!=null&&v!=null&&model!=null&&helper?.isReadyToRender==true&&width>0&&height>0){
                 val state=frame(width.toFloat(),height.toFloat())
                 updateArenaLights(e,state)
-                updateMagicLight(e,state)
+                if(dragonContacts==null)updateMagicLight(e,state)
                 val tm=e.transformManager
                 val imported=riggedAnimation
                 if(imported!=null){
                     // Root motion remains under the arena controller; the
                     // imported GLB drives local skin deformation.
-                    val matrix=state.rootMatrix()
+                    val matrix=if(kind==EnemyKind.DRAGON)Bone3(state.origin,heading=0f).matrix() else state.rootMatrix()
                     val scale=if(kind==EnemyKind.DRAGON)
                         min(state.modelHeight/.41815084f,DragonGait.WIDTH/1.0298096f)
                     else state.modelHeight/.5896726f
                     for(i in 0..11)matrix[i]*=scale
                     tm.setTransform(tm.getInstance(model.root),matrix)
                     imported.update(state,frameTimeNanos)
+                    dragonContacts?.let{contacts->
+                        val sample=contacts.sample(state,imported.clip,imported.normalizedTime,frameTimeNanos)
+                        updateMagicLight(e,state,sample.mouthWorld)
+                        onDragonFrame(sample)
+                    }
                 }else{
                     val transforms=SpatialHierarchy.transforms(kind,state.pose)
                     tm.openLocalTransformTransaction()
@@ -292,6 +300,8 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         runCatching{helper?.detach()};helper=null
         runCatching{chain?.let{e.destroySwapChain(it)}};chain=null
         riggedAnimation=null
+        if(dragonContacts!=null)onDragonFrame(null)
+        dragonContacts=null
         runCatching{asset?.let{scene?.removeEntities(it.entities);loader?.destroyAsset(it)}};asset=null
         runCatching{resources?.destroy()};resources=null
         runCatching{loader?.destroy()};loader=null

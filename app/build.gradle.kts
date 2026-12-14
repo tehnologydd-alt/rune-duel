@@ -11,7 +11,7 @@ val prepareFinalAssets by tasks.registering(Exec::class) {
     val generator = rootProject.file("scripts/refine_materials.py")
     val checker = rootProject.file("scripts/check_3d_rigs.py")
     inputs.dir(original)
-    inputs.files(importedEnemyPack, importedEnemyInstaller)
+    inputs.files(importedEnemyPack, importedEnemyInstaller, rootProject.file("scripts/heavy_dragon.py"))
     inputs.files(generator, checker, rootProject.file("scripts/sculpt_dragon.py"), rootProject.file("scripts/sculpt_guardian.py"), rootProject.file("scripts/detail_guardian.py"), rootProject.file("scripts/bake_guardian_art.py"), rootProject.file("scripts/bake_witch_art.py"), rootProject.file("scripts/bake_dragon_art.py"))
     inputs.files((0..3).map { rootProject.file("art-source/guardian-art.part0$it") })
     inputs.files((0..6).map { rootProject.file("art-source/witch-art.part0$it") })
@@ -35,8 +35,8 @@ android {
         applicationId = "com.tehnologydd.runeduel"
         minSdk = 26
         targetSdk = 35
-        versionCode = if (importedEnemyPack.isFile) 74 else 73
-        versionName = if (importedEnemyPack.isFile) "0.10.19" else "0.10.18"
+        versionCode = 75
+        versionName = "0.10.20"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
