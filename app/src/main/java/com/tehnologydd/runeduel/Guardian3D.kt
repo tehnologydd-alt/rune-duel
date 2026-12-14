@@ -17,7 +17,7 @@ import com.tehnologydd.runeduel.domain.EnemyKind
 import java.nio.ByteBuffer
 import kotlin.math.*
 
-internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT,val magicCharge:Float=0f,val alive:Boolean=true){
+internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val focal:Float,val width:Float,val height:Float,val modelHeight:Float=GuardianGait.HEIGHT,val magicCharge:Float=0f,val alive:Boolean=true,val animationAttack:Float=0f,val animationGuard:Float=0f,val animationHit:Float=0f){
     fun project(v:V3):Offset{
         val point=origin+pose.world(v)
         val z=(-point.z).coerceAtLeast(.05f)
@@ -43,7 +43,7 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
             }else focal*modelHeight/desired
             val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
             val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead,windup)}
-            return GuardianFrame3(pose,origin,focal,w,h,modelHeight,if(dead)0f else magicCharge.coerceIn(0f,1f),!dead)
+            return GuardianFrame3(pose,origin,focal,w,h,modelHeight,if(dead)0f else magicCharge.coerceIn(0f,1f),!dead,attack,guard,hit)
         }
     }
 }
@@ -81,6 +81,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
     private var chain:SwapChain?=null
     private var helper:UiHelper?=null
     private val joints=linkedMapOf<String,Int>()
+    private var riggedAnimation:RiggedEnemyAnimation?=null
     private var running=false
     private var announced=false
     private var failed=false
@@ -142,11 +143,21 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val al=AssetLoader(e,provider,EntityManager.get());loader=al
         val rl=ResourceLoader(e,true);resources=rl
         val modelPath="models/"+kind.name.lowercase()+"_prototype.glb.b64"
-        val data=context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
+        val riggedPath="models/"+kind.name.lowercase()+"_rigged.glb"
+        // The original procedural prototype remains the fallback until both
+        // the imported GLB and its embedded clips are installed.
+        val imported=if(kind==EnemyKind.GUARDIAN)null else runCatching{
+            context.assets.open(riggedPath).use{it.readBytes()}
+        }.getOrNull()
+        val data=imported?:context.assets.open(modelPath).bufferedReader().use{Base64.decode(it.readText(),Base64.DEFAULT)}
         val buffer=ByteBuffer.allocateDirect(data.size).apply{put(data);flip()}
         val model=al.createAsset(buffer)?:error("Invalid guardian GLB")
         asset=model
-        rl.loadResources(model);model.releaseSourceData()
+        rl.loadResources(model)
+        if(imported!=null){
+            riggedAnimation=RiggedEnemyAnimation(model.instance.animator,kind)
+        }
+        model.releaseSourceData()
         s.addEntities(model.entities)
         val rm=e.renderableManager
         for(entity in model.entities){
@@ -157,6 +168,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
             }
         }
         val tm=e.transformManager
+        if(riggedAnimation==null){
         val names=when(kind){
             EnemyKind.DRAGON->DragonGait.jointNames
             EnemyKind.WITCH->WitchFlight.jointNames
@@ -171,6 +183,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         for((child,parent) in SpatialHierarchy.parents(kind)){
             val expected=model.getFirstEntityByName(SpatialHierarchy.nodeName(parent))
             require(tm.getParent(joints.getValue(child))==expected){"Invalid parent: $child -> $parent"}
+        }
         }
         val ui=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         helper=ui
@@ -222,12 +235,25 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
                 updateArenaLights(e,state)
                 updateMagicLight(e,state)
                 val tm=e.transformManager
-                val transforms=SpatialHierarchy.transforms(kind,state.pose)
-                tm.openLocalTransformTransaction()
-                try{
-                    tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
-                    transforms.forEach{(name,transform)->tm.setTransform(joints.getValue(name),transform)}
-                }finally{tm.commitLocalTransformTransaction()}
+                val imported=riggedAnimation
+                if(imported!=null){
+                    // Root motion remains under the arena controller; the
+                    // imported GLB drives local skin deformation.
+                    val matrix=state.rootMatrix()
+                    val scale=if(kind==EnemyKind.DRAGON)
+                        min(state.modelHeight/.41815084f,DragonGait.WIDTH/1.0298096f)
+                    else state.modelHeight/.5896726f
+                    for(i in 0..11)matrix[i]*=scale
+                    tm.setTransform(tm.getInstance(model.root),matrix)
+                    imported.update(state,frameTimeNanos)
+                }else{
+                    val transforms=SpatialHierarchy.transforms(kind,state.pose)
+                    tm.openLocalTransformTransaction()
+                    try{
+                        tm.setTransform(tm.getInstance(model.root),state.rootMatrix())
+                        transforms.forEach{(name,transform)->tm.setTransform(joints.getValue(name),transform)}
+                    }finally{tm.commitLocalTransformTransaction()}
+                }
                 if(r.beginFrame(swap,frameTimeNanos)){
                     r.render(v);r.endFrame()
                     if(!announced){announced=true;ready(true)}
@@ -265,6 +291,7 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
         val e=engine?:return
         runCatching{helper?.detach()};helper=null
         runCatching{chain?.let{e.destroySwapChain(it)}};chain=null
+        riggedAnimation=null
         runCatching{asset?.let{scene?.removeEntities(it.entities);loader?.destroyAsset(it)}};asset=null
         runCatching{resources?.destroy()};resources=null
         runCatching{loader?.destroy()};loader=null
