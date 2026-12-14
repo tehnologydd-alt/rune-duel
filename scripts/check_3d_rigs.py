@@ -352,6 +352,16 @@ for kind in ("guardian", "witch", "dragon"):
             assert triangles < 180_000, triangles
             assert len(nodes) == (240 if sculpted else 226)
             if sculpted:
+                if model["asset"].get("extras",{}).get("dragonAnatomicalProfiles"):
+                    for name in ["Ribcage"]+[leg+part for leg in ("FL","FR","HL","HR") for part in ("Muscle","Shin","Foot")]:
+                        node=nodes[names[name]]
+                        mesh=model["meshes"][node["mesh"]]
+                        assert mesh["name"]==name+" anatomical profile"
+                        assert node["scale"]==[1,1,1] and node["translation"]==[0,0,0]
+                        p=mesh["primitives"][0]
+                        pa=model["accessors"][p["attributes"]["POSITION"]]
+                        assert pa["count"]>=16*6*4
+                        assert model["accessors"][p["attributes"]["NORMAL"]]["count"]==pa["count"]
                 for name in ("Skull", "Muzzle", "Jawbone", "Chest"):
                     assert model["meshes"][nodes[names[name]]["mesh"]]["name"] in ("Angular skull", "Tapered upper jaw", "Armored lower jaw", "Armored chest")
                 for side in (-1, 1):

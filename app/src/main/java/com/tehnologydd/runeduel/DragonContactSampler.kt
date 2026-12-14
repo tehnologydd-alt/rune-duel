@@ -89,8 +89,38 @@ internal fun DrawScope.drawDragonGroundContacts(s:DragonRenderSample){
         patch(f.point,f.unit*.18f,.35f*fade)
     }
 }
-internal fun DrawScope.drawDragonDust(s:DragonRenderSample){
-    for(b in s.dust){
+internal fun DrawScope.drawDragonDust(s:DragonRenderSample)=drawDragonDust(s.dust)
+
+/** Dust for the original articulated model uses its exact planted-foot
+ * anchors, not the imported GLB's differently named skeleton. */
+internal fun DrawScope.drawLegacyDragonDust(frame:GuardianFrame3,time:Float){
+    if(!frame.alive)return
+    val bursts=mutableListOf<DragonDust>()
+    fun emit(world:V3,age:Float,heavy:Boolean,seed:Int){
+        if(age !in 0f..1.25f)return
+        val local=(world-frame.pose.travel).yaw(-frame.pose.yaw)
+        bursts.add(DragonDust(frame.ground(local),frame.groundScale(local),age/1.25f,heavy,seed))
+    }
+    for((i,id) in listOf("FL","FR","HL","HR").withIndex()){
+        val age=DragonGait.footPhase(time,id)*DragonGait.CYCLE
+        val landed=time-age
+        if(landed>=0f&&age<=1.25f){
+            val at=DragonGait.paw(landed+.001f,id)
+            val previous=DragonGait.paw(landed-DragonGait.CYCLE+.001f,id)
+            if((at-previous).length()>.01f)emit(at,age,false,(landed*10).toInt()+i)
+        }
+    }
+    val contact=floor(time/DragonGait.TAIL_PERIOD)*DragonGait.TAIL_PERIOD+DragonGait.TAIL_CONTACT*DragonGait.TAIL_PERIOD
+    if(time>=contact&&time-contact<=1.25f){
+        val pose=DragonGait.sample(contact,0f,0f,0f,false)
+        val tip=pose.world(pose.bones.getValue("Tail4").local(V3(0f,-.52f,0f)))
+        emit(tip,time-contact,true,contact.toInt())
+    }
+    drawDragonDust(bursts)
+}
+
+private fun DrawScope.drawDragonDust(bursts:List<DragonDust>){
+    for(b in bursts){
         val u=b.age;val strength=if(b.heavy)1.65f else 1f
         val r=b.unit*.17f*strength
         val opacity=(1f-u).pow(1.35f)*min(1f,u*18f)

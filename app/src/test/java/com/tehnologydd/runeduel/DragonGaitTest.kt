@@ -51,21 +51,25 @@ class DragonGaitTest {
     @Test fun defeatedDragonStopsMoving(){
         assertEquals(DragonGait.sample(1f,1f,0f,0f,true),DragonGait.sample(6f,0f,1f,1f,true))
     }
-    @Test fun tailSweepsBothSidesAndMovesContinuously(){
-        var min=Float.POSITIVE_INFINITY
-        var max=Float.NEGATIVE_INFINITY
-        var previous:V3?=null
-        for(i in 0..1000){
-            val p=DragonGait.sample(i*.02f,.5f,.3f,.2f,false)
-            val tip=p.world(p.bones.getValue("Tail4").local(V3(0f,-.52f,0f)))
-            val body=p.world(p.bones.getValue("Body").at)
-            val relative=tip-body
-            min=kotlin.math.min(min,relative.x)
-            max=kotlin.math.max(max,relative.x)
-            previous?.let{assertTrue("Tail jump at $i",(relative-it).length()<.12f)}
-            previous=relative
+    @Test fun tailRaisesAndStrikesWithoutConstantSideSway(){
+        val heights=(0..450).map{ i->
+            val pose=DragonGait.sample(i*.02f,0f,0f,0f,false)
+            val tip=pose.bones.getValue("Tail4").local(V3(0f,-.52f,0f))
+            assertTrue("Tail above floor",tip.y>=.08f)
+            tip.y
         }
-        assertTrue("Left sweep: $min",min<-.9f)
-        assertTrue("Right sweep: $max",max>.9f)
+        assertTrue(heights.max()>.70f)
+        assertTrue(heights.min()<.10f)
+    }
+    @Test fun finiteApproachEndsInPlantedIdle(){
+        val first=DragonGait.sample(0f,0f,0f,0f,false)
+        val last=DragonGait.sample(10f,0f,0f,0f,false)
+        val later=DragonGait.sample(14f,0f,0f,0f,false)
+        assertTrue(last.travel.z-first.travel.z>.80f)
+        assertEquals(last.travel,later.travel)
+        for(id in legs){
+            assertEquals(last.bones.getValue(id+"Paw").at,later.bones.getValue(id+"Paw").at)
+            assertEquals(.12f,later.bones.getValue(id+"Paw").at.y,.0001f)
+        }
     }
 }

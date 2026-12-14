@@ -167,10 +167,13 @@ def bake_dragon(encoded):
                     elif mode=="body" and nz>=0:tile=4;h=.22+.55*X
                 elif mode=="neck":
                     tile=front;h=.08+.84*h
-                elif mode=="upper leg":
-                    tile=front;vertical=.03+.54*(1-Y)
-                elif mode=="lower leg":
-                    tile=front;vertical=.42+.47*(1-Y)
+                elif mode in ("upper leg","lower leg"):
+                    # Match the joint seam between consecutive limb regions.
+                    # Use a consistent width at front and back; side faces
+                    # sample the middle of the scale field rather than an edge.
+                    tile=front
+                    h=.12+.76*(Z if side_face else X)
+                    vertical=(.06+.44*(1-Y)) if mode=="upper leg" else (.50+.44*(1-Y))
                 elif mode=="paw":
                     tile=10;h=X;vertical=1-Z
                 elif mode=="tail":

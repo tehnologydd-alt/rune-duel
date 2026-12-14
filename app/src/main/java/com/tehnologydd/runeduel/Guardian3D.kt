@@ -39,9 +39,9 @@ internal data class GuardianFrame3(val pose:GuardianPose3,val origin:V3,val foca
             val modelHeight=when(kind){EnemyKind.WITCH->WitchFlight.HEIGHT;EnemyKind.DRAGON->DragonGait.HEIGHT;EnemyKind.GUARDIAN->GuardianGait.HEIGHT}
             val distance=if(kind==EnemyKind.DRAGON){
                 val bounds=ArenaPerspective.dragonBounds(w,h)
-                max(focal*modelHeight/bounds.height.coerceAtLeast(1f),focal*DragonGait.WIDTH/bounds.width.coerceAtLeast(1f))+.45f
+                max(focal*modelHeight/bounds.height.coerceAtLeast(1f),focal*DragonGait.WIDTH/(min(bounds.width,w*.84f).coerceAtLeast(1f)))+1.18f
             }else focal*modelHeight/desired
-            val origin=V3((feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
+            val origin=V3(if(kind==EnemyKind.DRAGON)0f else (feet.x-w*.5f)*distance/focal,(h*.5f-feet.y)*distance/focal,-distance)
             val pose=when(kind){EnemyKind.WITCH->WitchFlight.sample(time,attack,guard,hit,dead);EnemyKind.DRAGON->DragonGait.sample(time,attack,guard,hit,dead);EnemyKind.GUARDIAN->GuardianGait.sample(time,attack,guard,hit,dead,windup)}
             return GuardianFrame3(pose,origin,focal,w,h,modelHeight,if(dead)0f else magicCharge.coerceIn(0f,1f),!dead,attack,guard,hit)
         }

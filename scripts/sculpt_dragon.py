@@ -117,6 +117,67 @@ def sculpt_dragon(encoded):
         change(leg+"Shin",scale=[.25,.47,.29])
         for k in range(3):
             change(leg+" shin scute "+str(k),mesh=plate,scale=[.19,.11,.085])
+    # Connected anatomical silhouettes: smooth elliptical sections with
+    # real volume, rather than stacked ellipsoids. All lengths are in the
+    # existing bone's local coordinates, preserving joint pivots.
+    def profile_mesh(name,material,rings,axis="y",segments=16):
+        pos,norm,uv=[],[],[]
+        def orient(p):
+            return p if axis=="y" else (p[0],-p[2],p[1])
+        def unit(p):
+            l=math.sqrt(sum(x*x for x in p))
+            return tuple(x/max(l,1e-9) for x in p)
+        lo,hi=rings[0][0],rings[-1][0]
+        def vertex(i,j):
+            y,rx,rz,cz=rings[i]
+            a=2*math.pi*j/segments
+            c,s=math.cos(a),math.sin(a)
+            before,after=rings[max(0,i-1)],rings[min(len(rings)-1,i+1)]
+            dy=after[0]-before[0]
+            dx=(after[1]-before[1])/dy
+            dz=(after[2]-before[2])/dy
+            dc=(after[3]-before[3])/dy
+            n=unit((c/rx,-dx*c*c/rx-dz*s*s/rz-dc*s/rz,s/rz))
+            return orient((rx*c,y,cz+rz*s)),orient(n),(j/segments,(hi-y)/(hi-lo))
+        def tri(*verts):
+            for p,n,t in verts:
+                pos.extend(p);norm.extend(n);uv.extend(t)
+        for i in range(len(rings)-1):
+            for j in range(segments):
+                a,b,c,d=vertex(i,j),vertex(i+1,j),vertex(i+1,j+1),vertex(i,j+1)
+                tri(a,b,c);tri(a,c,d)
+        for i,sign in ((0,-1),(len(rings)-1,1)):
+            y,rx,rz,cz=rings[i]
+            center=orient((0,y,cz));n=orient((0,sign,0))
+            for j in range(segments):
+                a,_,_=vertex(i,j);b,_,_=vertex(i,j+1)
+                tri((center,n,(.5,.5)),(a,n,(0,0)),(b,n,(1,0))) if sign<0 else tri((center,n,(.5,.5)),(b,n,(1,0)),(a,n,(0,0)))
+        assert all(math.isfinite(x) for x in pos+norm+uv)
+        model["meshes"].append({"name":name,"primitives":[{"material":material,"attributes":{
+            "POSITION":attribute(pos,3,True),"NORMAL":attribute(norm,3),"TEXCOORD_0":attribute(uv,2)}}]})
+        return len(model["meshes"])-1
+    def fit(name,rings,material=1,axis="y"):
+        change(name,mesh=profile_mesh(name+" anatomical profile",material,rings,axis),
+               translation=[0,0,0],scale=[1,1,1])
+    # Barrel chest and tapered flanks, with the existing chest armor over it.
+    fit("Ribcage",[(-.76,.27,.24,.02),(-.60,.39,.33,.02),(-.32,.44,.38,.01),
+        (.08,.49,.39,-.01),(.42,.49,.36,-.025),(.64,.38,.31,-.02),(.80,.23,.20,0)],1,"z")
+    for leg in ("FL","FR","HL","HR"):
+        front=leg.startswith("F")
+        # Upper segment reaches into the shoulder and overlaps the elbow.
+        fit(leg+"Muscle",[(-.53,.10,.11,0),(-.45,.135,.14,0),(-.31,.145,.16,.005),
+             (-.16,.175 if front else .205,.19 if front else .23,.012),
+             (.015,.19 if front else .22,.205 if front else .24,.015),(.10,.12,.14,.01)])
+        fit(leg+"Shin",[(-.50,.081,.10,.012),(-.44,.10,.12,.01),(-.30,.11,.125,0),
+             (-.13,.12,.13,-.005),(.015,.132,.14,0),(.067,.10,.105,0)])
+        fit(leg+"Foot",[(-.115,.14,.19,.105),(-.105,.18,.22,.105),(-.060,.183,.215,.10),
+             (.02,.14,.16,.057),(.073,.095,.10,.025)],0)
+        change(leg+"Hock",scale=[.245,.245,.24])
+        change(leg+"Shoulder scale",scale=[.38,.24,.36])
+        for k in range(3):
+            change(leg+" shin scute "+str(k),translation=[0,-.08-.13*k,.114],scale=[.17,.095,.068])
+    model["asset"].setdefault("extras",{})["dragonAnatomicalProfiles"]=1
+
     # The original wing spars and joint boundary points remain. Scallop only
     # free trailing edges; build curved surfaces with a fixed bounded grid.
     for index in (14,15,16,17):

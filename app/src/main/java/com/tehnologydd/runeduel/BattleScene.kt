@@ -248,6 +248,7 @@ internal fun BattleScene(battle:BattleState,onPlaying:(Boolean)->Unit,modifier:M
             val enemyFront=enemyFrontWard(ep,rigHeight,anchors?.ward?:ep-Offset(0f,rigHeight*.48f),w)
             val enemyWard=if(isDragonEnemy)dome.surface(.52f,(PI*.5).toFloat()) else enemyFront.contact
             if(live!=null)drawDragonDust(live)
+            else if(isDragonEnemy&&spatial!=null)drawLegacyDragonDust(spatial,time)
             if(isDragonEnemy)magicDome(dome,enemyTint,enemyBarrier,time,true,enemyRipple)
             else drawFrontWard(enemyFront,enemyTint,enemyBarrier,time,enemyRipple,growth=frontalGrowth(p))
             val firstPerson=hand!=null&&staff!=null
