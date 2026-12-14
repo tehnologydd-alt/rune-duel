@@ -4,7 +4,8 @@ from pathlib import Path
 
 I=(0.,0.,0.,1.)
 TAU=2*math.pi
-WALK=19.2
+WALK=9.6
+ADVANCE=.144
 LEGS=('LF','RH','RF','LH')
 def add(a,b):return tuple(x+y for x,y in zip(a,b))
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -58,43 +59,44 @@ def heavy_dragon(data):
             parent=par[k];p[k]=add(p[parent],rot(r[parent],rest[k]));r[k]=qm(r[parent],q.get(k,I))
         return p,r
     base,_=fk({},(0,0,0)); tip=(.11270561,-.01820429,-.0655257)
-    def walk_root(u):return (.008*math.sin(TAU*8*u),0.,.150*(1-math.cos(TAU*u)))
+    def walk_root(u):return (0.,0.,ADVANCE*max(0.,min(1.,u)))
     def walk_foot(k,u):
-        offset=LEGS.index(k)/32; start=math.floor((u-offset)/.125)*.125+offset
-        phase=(u-start)/.125
-        # Eight four-beat strides per patrol; keep each stance anchor fixed.
-        before=add(base[k+'Paw'],walk_root(start-.125+.075))
-        after=add(base[k+'Paw'],walk_root(start+.075))
-        f=max(0,min(1,phase/.22))
-        lift=.024*math.sin(math.pi*f)**2
-        return add(lerp(before,after,ease(f)),(0,lift,0))
+        # Four deliberate strides, with at most one paw lifted at a time.
+        # The root and each paw move exactly the same total distance.
+        slot=LEGS.index(k)/16
+        displacement=0.;lift=0.
+        for stride in range(4):
+            start=stride/4+slot
+            phase=max(0.,min(1.,(u-start)/.054))
+            displacement+=ADVANCE/4*ease(phase)
+            lift+=.014*math.sin(math.pi*phase)**2
+        return add(base[k+'Paw'],(0.,lift,displacement))
     def ik(q,root,k,target):
         p,r=fk(q,root); upper=k+'Upper'; lower=k+'Lower'; paw=k+'Paw'; parent=par[upper]
         hip=p[upper]; pr=r[parent]; goal=rot(inv(pr),sub(target,hip)); d=norm(goal)
         a,b=rest[lower],rest[paw]; la,lb=norm(a),norm(b)
         d=max(abs(la-lb)+.0002,min(la+lb-.0002,d)); direction=unit(goal)
         along=(la*la-lb*lb+d*d)/(2*d); h=math.sqrt(max(0,la*la-along*along))
-        if k.startswith(('LF','RF')):
-            pole=rot(inv(pr),(0.,0.,-1.))
-            hint=sub(pole,mul(direction,dot(pole,direction)))
-        else:hint=sub(a,mul(direction,dot(a,direction)))
+        # Follow the measured neutral joint plane; do not force the elbow
+        # toward an unrelated global axis or twist it at every step.
+        hint=sub(a,mul(direction,dot(a,direction)))
         if norm(hint)<1e-5:hint=cross(direction,(1,0,0))
         knee=add(mul(direction,along),mul(unit(hint),h))
         q[upper]=between(a,knee)
         q[lower]=between(b,rot(inv(q[upper]),sub(mul(direction,d),knee)))
         q[paw]=inv(qm(pr,qm(q[upper],q[lower])))
     def tail(q,root,u,active):
-        # Two high arcs per cycle, with a fast falling half and ground contact.
-        v=(u*2)%1
-        lift=env(v,.02,.36,.54,.91)*active
+        # One deliberate lift and strike, separated by a long resting phase.
+        v=u
+        lift=env(v,.25,.47,.55,.68)*active
         desired=.009+.095*lift
         for i in range(1,6):
             phase=TAU*u-(i-1)*.22
-            q['Tail'+str(i)]=euler(0,(3+i*1.5)*math.sin(phase)*active,0)
+            q['Tail'+str(i)]=euler(0,(2+i*.6)*math.sin(phase)*lift,0)
         def setpitch(deg):
             for i in range(1,6):
                 phase=TAU*u-(i-1)*.22
-                q['Tail'+str(i)]=euler(deg*(.75+.08*i),(3+i*1.5)*math.sin(phase)*active,0)
+                q['Tail'+str(i)]=euler(deg*(.75+.08*i),(2+i*.6)*math.sin(phase)*lift,0)
             p,r=fk(q,root);return add(p['Tail5'],rot(r['Tail5'],tip))[1]
         lo,hi=-14.,24.
         for _ in range(16):
@@ -104,12 +106,20 @@ def heavy_dragon(data):
         setpitch((lo+hi)*.5)
     def pose(name,u):
         q={k:I for k in joints}; root=(0.,0.,0.); targets={k:base[k+'Paw'] for k in LEGS}
-        if name=='walk':
-            x,_,z=walk_root(u); root=(x,-.014-.004*math.cos(TAU*32*(u-.014)),z)
-            roll=3.0*math.sin(TAU*8*u);q['Body']=euler(z=roll);q['Chest']=euler(z=-roll*.55)
-            q['Head']=euler(x=1.5*math.sin(TAU*2*u)); q['NeckTop']=euler(x=-1.2*math.sin(TAU*2*u))
-            targets={k:walk_foot(k,u) for k in LEGS}
+        if name=='idle':
+            # All four feet stay planted. No rocking or flapping at rest.
+            q['NeckBase']=euler(x=.8*math.sin(TAU*u*2)**2)
             tail(q,root,u,1.)
+        elif name=='walk':
+            _,_,z=walk_root(u)
+            # Only a brief, small compression after each actual footfall.
+            weight=0.
+            for i in range(16):
+                landing=i/16+.054
+                weight=max(weight,env(u,landing-.004,landing+.002,landing+.006,landing+.008))
+            root=(0.,-.003*weight,z)
+            targets={k:walk_foot(k,u) for k in LEGS}
+            tail(q,root,u,0.)
         elif name in ('attack','cast'):
             step=env(u,0,.21,.69,1); fire=env(u,.12,.26,.59,.84)
             root=(0,-.012*step,.080*step)
@@ -120,7 +130,7 @@ def heavy_dragon(data):
                 targets[k]=add(targets[k],(0,up,.081*move))
         elif name=='hit':
             recoil=env(u,0,.30,.63,1); root=(0,-.015*recoil,-.095*recoil)
-            q['Body']=euler(x=-6*recoil,z=3*recoil);q['Head']=euler(x=-13*recoil);q['NeckTop']=euler(x=-7*recoil)
+            q['Body']=euler(x=-4*recoil);q['Head']=euler(x=-13*recoil);q['NeckTop']=euler(x=-7*recoil)
             for k,delay in [('RH',0),('LH',.07),('RF',.16),('LF',.22)]:
                 move=env(u,delay,.40+delay*.4,.67,1)
                 up=.014*env(u,delay,.15+delay,.19+delay,.38+delay)
@@ -179,7 +189,7 @@ def heavy_dragon(data):
         m['accessors'].append({'bufferView':vi,'componentType':ctype,'count':len(values)//4,'type':'VEC4'})
         attrs[key]=len(m['accessors'])-1
     write_skin('JOINTS_0',new_j,'H',5123);write_skin('WEIGHTS_0',new_w,'f',5126)
-    durations={'walk':WALK,'attack':2.2,'cast':2.2,'guard':2.2,'hit':1.1}
+    durations={'idle':10.,'walk':WALK,'attack':2.2,'cast':2.2,'guard':2.2,'hit':1.1}
     for i,anim in enumerate(m['animations']):
         name=anim['name']
         if name not in durations:continue
@@ -194,22 +204,25 @@ def heavy_dragon(data):
                 if dot(values[a-1],values[a])<0:values[a]=mul(values[a],-1)
             assert all(abs(norm(q)-1)<1e-5 for q in values)
             track(k,'rotation',values,4)
-        track('AnimationRoot','translation',[r for _,r in samples],3)
+        # Android applies the monotonic approach in world space, once.
+        # Avoid counting that displacement twice in the skinned asset.
+        track('AnimationRoot','translation',[(r[0],r[1],0.) if name=='walk' else r for _,r in samples],3)
         m['animations'][i]={'name':name,'samplers':samplers,'channels':channels}
         if name=='walk':
             first,last=samples[0],samples[-1]
-            assert norm(sub(first[1],last[1]))<1e-8
+            assert abs(last[1][2]-first[1][2]-ADVANCE)<1e-8
             assert all(abs(dot(first[0][k],last[0][k]))>.9999 for k in joints)
+        if name=='idle':
             heights=[]
             for q,r in samples:
                 p,rotations=fk(q,r);heights.append(add(p['Tail5'],rot(rotations['Tail5'],tip))[1])
             assert min(heights)<.018 and max(heights)>.085,(min(heights),max(heights))
     assert stable==[m[k] for k in ('nodes','images','textures')]
     assert binary[:len(old)]==old
-    m['asset'].setdefault('extras',{})['heavyDragonMotion']=2
+    m['asset'].setdefault('extras',{})['heavyDragonMotion']=3
     binary.extend(b'\0'*((-len(binary))%4));m['buffers'][0]['byteLength']=len(binary)
     js=json.dumps(m,separators=(',',':')).encode();js+=b' '*((-len(js))%4)
-    print('Heavy dragon v2: corrected foreleg joints and skin, larger root travel, two-sided material')
+    print('Heavy dragon v3: planted idle, one finite approach, no side sway')
     return struct.pack('<5I',magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack('<2I',len(binary),bt)+binary
 
 if __name__=='__main__':

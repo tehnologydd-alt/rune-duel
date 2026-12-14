@@ -14,6 +14,9 @@ internal class RiggedEnemyAnimation(private val animator:Animator, private val k
     var clip="walk";private set
     var normalizedTime=0f;private set
     private var walkTime=0f
+    private var quietTime=0f
+    // Persistent world-space approach; never wrap back to the starting point.
+    val dragonAdvance:Float get()=.144f*(walkTime/animator.getAnimationDuration(clips.getValue("walk"))).coerceIn(0f,1f)
     private var lastUpdate=0L
     init{
         require(listOf("idle","walk","attack","cast","guard","hit","death").all{it in clips}){"Imported GLB missing required animation clips"}
@@ -22,7 +25,11 @@ internal class RiggedEnemyAnimation(private val animator:Animator, private val k
     fun update(state:GuardianFrame3,now:Long){
         val dt=if(lastUpdate==0L)0f else ((now-lastUpdate)/1_000_000_000.0).toFloat().coerceIn(0f,.1f)
         lastUpdate=now
-        val desired=if(kind==EnemyKind.DRAGON&&state.alive)state.dragonAction?:"walk" else when{
+        val dragonWalkDuration=if(kind==EnemyKind.DRAGON)animator.getAnimationDuration(clips.getValue("walk")) else 0f
+        if(kind==EnemyKind.DRAGON&&state.alive&&state.dragonAction==null)quietTime+=dt
+        val desired=if(kind==EnemyKind.DRAGON&&state.alive){
+            state.dragonAction?:if(quietTime>=1.2f&&walkTime<dragonWalkDuration)"walk" else "idle"
+        }else when{
             !state.alive->"death"
             state.animationHit>.10f->"hit"
             state.animationAttack>.08f->"attack"
@@ -42,8 +49,11 @@ internal class RiggedEnemyAnimation(private val animator:Animator, private val k
         val elapsed=((now-started)/1_000_000_000.0).toFloat().coerceAtLeast(0f)
         val duration=animator.getAnimationDuration(index)
         sampledTime=if(kind==EnemyKind.DRAGON&&state.alive){
-            if(desired=="walk"){walkTime=(walkTime+dt)%duration;walkTime}
-            else state.dragonPhase.coerceIn(0f,1f)*duration
+            when(desired){
+                "walk"->{walkTime=(walkTime+dt).coerceAtMost(duration);walkTime}
+                "idle"->elapsed%duration
+                else->state.dragonPhase.coerceIn(0f,1f)*duration
+            }
         }else if(desired=="idle"||desired=="walk")elapsed%duration else elapsed.coerceAtMost(duration)
         clip=desired
         normalizedTime=(sampledTime/duration).coerceIn(0f,1f)

@@ -47,14 +47,15 @@ internal class DragonContactSampler(asset:FilamentAsset,private val tm:Transform
         fun crossed(mark:Float):Boolean{
             if(previousClip!=clip)return false
             return if(phase>=previousPhase)mark>previousPhase&&mark<=phase
-            else clip=="walk"&&(mark>previousPhase||mark<=phase)
+            else clip=="idle"&&(mark>previousPhase||mark<=phase)
         }
         if(clip=="walk"){
-            for(i in paws.indices)for(cycle in 0..7){
-                val mark=i*.03125f+cycle*.125f+.0275f
+            for(i in paws.indices)for(cycle in 0..3){
+                val mark=i/16f+cycle*.25f+.054f
                 if(crossed(mark))emit(paws[i])
             }
-            if(crossed(.455f)||crossed(.955f))emit("Tail5",true)
+        }else if(clip=="idle"){
+            if(crossed(.68f))emit("Tail5",true)
         }else if(clip=="attack"||clip=="cast"){
             for((name,mark) in listOf("LFPaw" to .22f,"RFPaw" to .29f,"LHPaw" to .31f,"RHPaw" to .36f))
                 if(crossed(mark))emit(name)

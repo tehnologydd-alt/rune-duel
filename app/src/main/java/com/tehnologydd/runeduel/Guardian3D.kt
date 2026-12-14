@@ -255,8 +255,9 @@ private class GuardianTexture(context:Context,private val kind:EnemyKind,private
                         min(state.modelHeight/.41815084f,DragonGait.WIDTH/1.0298096f)
                     else state.modelHeight/.5896726f
                     for(i in 0..11)matrix[i]*=scale
-                    tm.setTransform(tm.getInstance(model.root),matrix)
                     imported.update(state,frameTimeNanos)
+                    if(kind==EnemyKind.DRAGON)matrix[14]+=imported.dragonAdvance*scale
+                    tm.setTransform(tm.getInstance(model.root),matrix)
                     dragonContacts?.let{contacts->
                         val sample=contacts.sample(state,imported.clip,imported.normalizedTime,frameTimeNanos)
                         updateMagicLight(e,state,sample.mouthWorld)
