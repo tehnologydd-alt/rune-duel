@@ -76,20 +76,16 @@ def sculpt_witch(encoded):
         node["translation"]=[x*head_factor,neck_pivot+(y-neck_pivot)*head_factor,z*head_factor]
     assert all(names[name]==before for name,before in hood_before.items())
     # Keep the v0.10.14 cranial scale, but reduce the facial oval separately.
-    # Preserve its chin height and shift the visible face slightly behind the locks.
+    # Keep the smaller facial oval, but lift it clear of the neck scarf.
+    # The previous chin pivot placed the painted mouth behind the collar.
     face_factor=.85
     scale("Face",face_factor,face_factor,.92)
     face=names["Face"]
-    x,y,z=face["translation"]
-    face["translation"]=[x,y-(.43*.91*1.01*head_factor)*(1-face_factor)*.5,z-.008]
-    # Separate hair from head scaling: expose the two long original-art locks
-    # in front of the hood rim, without enlarging the facial oval.
-    for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
-        node=names[name]
-        node["translation"]=[sign*.111,.045,.100]
-        node["scale"]=[.070,.302,.076]
-    names["Hair back"]["translation"]=[0,.125,-.028]
-    names["Hair back"]["scale"]=[.235,.329,.155]
+    face["translation"]=[0,.180,.030]
+    # The scalp and curved side locks meet at the crown. Their meshes are
+    # generated below; the facial width and head joint remain unchanged.
+    names["Hair back"]["translation"]=[0,.207,-.022]
+    names["Hair back"]["scale"]=[.218,.286,.168]
     # Original artwork hood_01/02: a close crown, a pointed embroidered brow,
     # and flared fabric at the shoulders. Re-shape the actual cloth, not the
     # head or the animated joint. Move the existing border with the cloth.
@@ -103,12 +99,12 @@ def sculpt_witch(encoded):
         side=min(1,abs(x)/.16)
         width=.86+.11*front*side-.08*k*k
         height=-.09+.60*k
-        # Raised arch above the forehead, flowing down at the temples.
+        # Open the rim at temple height; keep the crown and shoulder flare.
+        temple=math.exp(-((y-.24)/.16)**2)
+        width+=.13*front*side*temple
         arch=.044*front*math.exp(-(x/.145)**2)*math.exp(-((y-.40)/.16)**2)
         height+=arch
-        # Only the side rim retreats; the central embroidered crest stays
-        # above the forehead, and the lower fabric flares toward shoulders.
-        depth=z-.060*front*side-.085*k*k
+        depth=z-.074*front*side-.085*k*k-.024*front*temple
         return (x*width,height,depth)
     def hood_point(x,y,z):
         p=hood_shape(x/hs[0],y/hs[1],z/hs[2])
@@ -117,7 +113,9 @@ def sculpt_witch(encoded):
         node=names[name]
         node["translation"]=hood_point(*node["translation"])
         if name.startswith("Hood edge"):
-            scale(name,.72,.77,.84)
+            # The gold embroidery is in the original artwork. Remove the
+            # protruding oval proxy beads without removing their rig nodes.
+            node["scale"]=[.001,.001,.001]
         else:
             scale(name,.82,.78,.85)
     def sculpt_hood():
@@ -183,7 +181,7 @@ def sculpt_witch(encoded):
     # Replace the rounded proxy meshes with closed, tapered cross-sections.
     # Dimensions are in joint-local units; node centers, rotations, grip
     # and animated joint transforms are unchanged. Ends overlap at the joints.
-    def straight_mesh(name,rings,segments=16):
+    def straight_mesh(name,rings,segments=16,centers=None,mesh_label="straight tapered profile"):
         node=names[name]
         old=m["meshes"][node["mesh"]]["primitives"][0]
         pos=[];nor=[];uv=[]
@@ -198,8 +196,14 @@ def sculpt_witch(encoded):
             before=rings[max(0,i-1)];after=rings[min(len(rings)-1,i+1)]
             dx=(after[1]-before[1])/(after[0]-before[0])
             dz=(after[2]-before[2])/(after[0]-before[0])
-            n=unit((c/rx,-dx*c*c/rx-dz*s*s/rz,s/rz))
-            return ((rx*c,y,rz*s),n,(j/segments,(ymax-y)/(ymax-ymin)))
+            cx,cz=(0,0) if centers is None else centers[i]
+            sx,sz=0,0
+            if centers is not None:
+                left=centers[max(0,i-1)];right=centers[min(len(rings)-1,i+1)]
+                sx=(right[0]-left[0])/(after[0]-before[0])
+                sz=(right[1]-left[1])/(after[0]-before[0])
+            n=unit((c/rx,-dx*c*c/rx-dz*s*s/rz-sx*c/rx-sz*s/rz,s/rz))
+            return ((cx+rx*c,y,cz+rz*s),n,(j/segments,(ymax-y)/(ymax-ymin)))
         def emit(v):
             p,n,t=v;pos.extend(p);nor.extend(n);uv.extend(t)
         def tri(a,b,c):
@@ -210,10 +214,11 @@ def sculpt_witch(encoded):
                 tri(a,b,c);tri(a,c,d)
         for i,sign in ((0,-1),(len(rings)-1,1)):
             y,rx,rz=rings[i]
-            center=((0,y,0),(0,sign,0),(.5,.5))
+            cx,cz=(0,0) if centers is None else centers[i]
+            center=((cx,y,cz),(0,sign,0),(.5,.5))
             def cap(j):
                 p,_,_=vertex(i,j)
-                return (p,(0,sign,0),(.5+p[0]/(2*rx),.5+p[2]/(2*rz)))
+                return (p,(0,sign,0),(.5+(p[0]-cx)/(2*rx),.5+(p[2]-cz)/(2*rz)))
             for j in range(segments):
                 if sign<0:tri(center,cap(j),cap(j+1))
                 else:tri(center,cap(j+1),cap(j))
@@ -232,7 +237,18 @@ def sculpt_witch(encoded):
         attrs={"POSITION":attr(pos,3,True),"NORMAL":attr(nor,3),"TEXCOORD_0":attr(uv,2)}
         node["mesh"]=len(m["meshes"])
         node["scale"]=[1,1,1]
-        m["meshes"].append({"name":name+" straight tapered profile","primitives":[{"attributes":attrs,"material":old["material"]}]})
+        m["meshes"].append({"name":name+" "+mesh_label,"primitives":[{"attributes":attrs,"material":old["material"]}]})
+    # Curved, tapered silver locks sweep from a center part around the temples.
+    # Each is a single continuous volume, not a separate oval beside the face.
+    hair_rings=[(.012,.007,.007),(.040,.018,.013),(.085,.023,.020),
+                (.135,.028,.023),(.190,.031,.027),(.238,.033,.024),
+                (.277,.030,.021),(.308,.020,.014),(.326,.006,.006)]
+    hair_centers=[(.091,.061),(.108,.079),(.110,.088),(.102,.103),
+                  (.100,.105),(.091,.101),(.066,.093),(.040,.071),(.012,.043)]
+    for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
+        names[name]["translation"]=[0,0,0]
+        straight_mesh(name,hair_rings,20,[(sign*x,z) for x,z in hair_centers],
+                      "continuous curved silver lock")
     for side in "LR":
         straight_mesh(side+"Sleeve",[
             (-.205,.067,.066),(-.17,.070,.069),(-.055,.080,.075),(.12,.088,.084),(.185,.078,.076)])
@@ -347,6 +363,7 @@ def sculpt_witch(encoded):
     m["asset"]["extras"]["witchHoodShape"]=2
     m["asset"]["extras"]["witchFaceFactor"]=face_factor
     m["asset"]["extras"]["witchExposedHair"]=True
+    m["asset"]["extras"]["witchHeadDetailPass"]=1
     binary.extend(b"\0"*((-len(binary))%4));m["buffers"][0]["byteLength"]=len(binary)
     js=json.dumps(m,separators=(",",":")).encode();js+=b" "*((-len(js))%4)
     out=struct.pack("<5I",magic,version,28+len(js)+len(binary),len(js),tag)+js+struct.pack("<2I",len(binary),bt)+binary
@@ -357,9 +374,9 @@ def sculpt_witch(encoded):
 def region(name,parent):
     if parent=="RDJ_Head":
         if name in FACE_PROXY:return None
-        if name=="Face":return ("face",0,0,2,.025,.84,"skin")
+        if name=="Face":return ("face",0,0,2,.12,.94,"skin")
         if name=="Hair back": return ("hair back",2,2,2,0,1,"hair")
-        if name.startswith("Hair strand"): return (name,1,2,2,0,1,"hair")
+        if name.startswith("Hair strand"): return (name,2,2,2,.08,.94,"hair")
         if name=="Open hood" or name.startswith("Hood edge") or name in ("Hood crest","Hood silver crest"):
             return ("hood",3,4,4,0,1,"cloth")
         return None
@@ -477,7 +494,9 @@ def bake_witch(encoded):
                     h=.35+.30*h
                     if cap:vertical=.94+.05*norm(z,lo[2],hi[2])
                 elif group.startswith("Hair strand"):
-                    h=(.09+.28*h) if group.endswith("-1") else (.63+.28*h)
+                    # Sample uninterrupted silver fibers rather than projecting
+                    # the full U-shaped hair sprite onto a narrow lock.
+                    h=(.22+.22*h) if group.endswith("-1") else (.56+.22*h)
                 elif cap and group in ("belt","staff base","staff head","staff crystal"):
                     h=.12+.76*norm(x,lo[0],hi[0])
                     vertical=y0+(y1-y0)*(.18+.55*norm(z,lo[2],hi[2]))

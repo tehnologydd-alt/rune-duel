@@ -183,12 +183,26 @@ for kind in ("guardian", "witch", "dragon"):
                         assert a["max"][0]-a["min"][0]>.49
                         assert model["asset"]["extras"]["witchFaceFactor"]==.85
                         assert model["asset"]["extras"]["witchExposedHair"]
-                        for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
-                            lock=nodes[names[name]]
-                            assert lock["translation"]==[sign*.111,.045,.100]
-                            assert lock["scale"]==[.070,.302,.076]
-                            assert abs(lock["translation"][0])-lock["scale"][0]/2 < face["scale"][0]/2
-                            assert lock["translation"][2]+lock["scale"][2]/2 > face["translation"][2]+face["scale"][2]/2
+                        if model["asset"]["extras"].get("witchHeadDetailPass"):
+                            assert face["translation"]==[0,.180,.030]
+                            assert face["translation"][1]-face["scale"][1]/2>.05
+                            for name in ("Hair strand-1","Hair strand1"):
+                                lock=nodes[names[name]]
+                                mesh=model["meshes"][lock["mesh"]]
+                                assert mesh["name"].endswith("continuous curved silver lock")
+                                assert lock["translation"]==[0,0,0] and lock["scale"]==[1,1,1]
+                                a=model["accessors"][mesh["primitives"][0]["attributes"]["POSITION"]]
+                                assert a["max"][1]>.32 and a["min"][1]<.02 and a["max"][2]>.12
+                            for node in nodes:
+                                if node["name"].startswith("Hood edge"):
+                                    assert node["scale"]==[.001,.001,.001]
+                        else:
+                            for name,sign in (("Hair strand-1",-1),("Hair strand1",1)):
+                                lock=nodes[names[name]]
+                                assert lock["translation"]==[sign*.111,.045,.100]
+                                assert lock["scale"]==[.070,.302,.076]
+                                assert abs(lock["translation"][0])-lock["scale"][0]/2 < face["scale"][0]/2
+                                assert lock["translation"][2]+lock["scale"][2]/2 > face["translation"][2]+face["scale"][2]/2
                     else:
                         assert mesh["name"]=="Witch fitted pointed fabric hood"
                         assert .32<a["max"][1]<.35
